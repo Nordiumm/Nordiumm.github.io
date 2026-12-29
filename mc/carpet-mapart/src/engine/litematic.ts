@@ -104,7 +104,10 @@ export async function exportLitematic(
     nbt.list("TileEntities", 10, []),
     nbt.list("Entities", 10, [])
   ]);
-  const root = nbt.unnamedCompound([
+  // A named root TAG_Compound is required by the NBT format.
+  // Previously only the compound payload was written, which produced a gzip
+  // file with a .litematic extension that Litematica could not parse.
+  const root = nbt.join([nbt.u8(10), nbt.string(""), nbt.unnamedCompound([
     nbt.int("MinecraftDataVersion", 4189),
     nbt.int("Version", 6),
     nbt.int("SubVersion", 1),
@@ -120,7 +123,7 @@ export async function exportLitematic(
       size(width, 1, height)
     ]),
     nbt.compound("Regions", [region])
-  ]);
+  ])]);
   const compressed = new Blob([root]).stream().pipeThrough(new CompressionStream("gzip"));
   return new Blob([await new Response(compressed).arrayBuffer()], { type: "application/gzip" });
 }
