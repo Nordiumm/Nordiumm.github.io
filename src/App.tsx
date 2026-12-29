@@ -1,0 +1,177 @@
+import { ChangeEvent, useMemo, useRef, useState } from "react";
+import { CARPET_PALETTE, convertPixels } from "./engine/palette";
+import { exportLitematic } from "./engine/litematic";
+
+type Project = { pixels: Uint8Array; width: number; height: number; sourceName: string };
+
+export default function App() {
+  const [project, setProject] = useState<Project | null>(null);
+  const [width, setWidth] = useState(64);
+  const [height, setHeight] = useState(64);
+  const [projectName, setProjectName] = useState("Carpet Map Art");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const counts = useMemo(() => {
+    if (!project) return [];
+    return CARPET_PALETTE.map((color, index) => ({
+      ...color,
+      count: project.pixels.filter(pixel => pixel === index).length
+    })).filter(color => color.count > 0);
+  }, [project]);
+
+  async function loadImage(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setError("");
+    try {
+      const url = URL.createObjectURL(file);
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      if (!context) throw new Error("Could not create image canvas.");
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, width, height);
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = "high";
+      context.drawImage(image, 0, 0, width, height);
+      const imageData = context.getImageData(0, 0, width, height);
+      setProject({ pixels: convertPixels(imageData, width, height), width, height, sourceName: file.name });
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not read that image.");
+    }
+    event.target.value = "";
+  }
+
+  function resizeProject(nextWidth: number, nextHeight: number) {
+    if (!project) return;
+    const source = document.createElement("canvas");
+    source.width = project.width;
+    source.height = project.height;
+    const sourceContext = source.getContext("2d");
+    if (!sourceContext) return;
+    const image = sourceContext.createImageData(project.width, project.height);
+    project.pixels.forEach((index, i) => {
+      const [r, g, b] = CARPET_PALETTE[index].hex.match(/[0-9a-f]{2}/gi)!.map(v => parseInt(v, 16));
+      image.data.set([r, g, b, 255], i * 4);
+    });
+    sourceContext.putImageData(image, 0, 0);
+    const target = document.createElement("canvas");
+    target.width = nextWidth;
+    target.height = nextHeight;
+    const context = target.getContext("2d", { willReadFrequently: true });
+    if (!context) return;
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = "high";
+    context.drawImage(source, 0, 0, nextWidth, nextHeight);
+    setProject({
+      pixels: convertPixels(context.getImageData(0, 0, nextWidth, nextHeight), nextWidth, nextHeight),
+      width: nextWidth,
+      height: nextHeight,
+      sourceName: project.sourceName
+    });
+  }
+
+  async function download() {
+    if (!project) return;
+    setBusy(true);
+    setError("");
+    try {
+      const blob = await exportLitematic(project.pixels, project.width, project.height, projectName);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${projectName.trim().replace(/[^a-z0-9-_]+/gi, "-") || "carpet-map-art"}.litematic`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Export failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="shell">
+      <header className="topbar">
+        <a className="brand" href="https://github.com/Nordiumm">NORDIUMM<span>/</span>TOOLS</a>
+        <span className="top-note">MINECRAFT UTILITIES</span>
+      </header>
+
+      <section className="intro">
+        <div className="eyebrow">MINECRAFT · MAP ART</div>
+        <h1>Carpet Mapart</h1>
+        <p>Convert an image into a carpet layout and export it as a Litematica schematic.</p>
+      </section>
+
+      <section className="workspace">
+        <aside className="panel controls">
+          <div className="panel-heading"><span>01</span><h2>Image</h2></div>
+          <button className="upload" onClick={() => inputRef.current?.click()}>
+            <span className="upload-symbol">↑</span>
+            <strong>{project ? "Choose another image" : "Choose an image"}</strong>
+            <small>PNG, JPG or WEBP</small>
+          </button>
+          <input ref={inputRef} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={loadImage} />
+
+          <div className="panel-heading settings-heading"><span>02</span><h2>Dimensions</h2></div>
+          <div className="dimension-grid">
+            <label>Width <input type="number" min="1" max="256" value={width} onChange={e => setWidth(Math.max(1, Math.min(256, Number(e.target.value) || 1)))} onBlur={() => project && resizeProject(width, height)} /></label>
+            <label>Height <input type="number" min="1" max="256" value={height} onChange={e => setHeight(Math.max(1, Math.min(256, Number(e.target.value) || 1)))} onBlur={() => project && resizeProject(width, height)} /></label>
+          </div>
+          <p className="hint">One pixel equals one carpet block. Maximum size: 256 × 256.</p>
+
+          <div className="panel-heading settings-heading"><span>03</span><h2>Export</h2></div>
+          <label className="field-label">Schematic name
+            <input className="text-input" value={projectName} maxLength={64} onChange={e => setProjectName(e.target.value)} />
+          </label>
+          <button className="primary" disabled={!project || busy} onClick={download}>
+            {busy ? "Creating schematic…" : "Export .litematic"}
+            <span>↗</span>
+          </button>
+          {error && <p className="error">{error}</p>}
+          <p className="privacy">Images are processed locally in your browser. Nothing is uploaded.</p>
+        </aside>
+
+        <section className="panel preview-panel">
+          <div className="preview-head">
+            <div className="panel-heading"><span>04</span><h2>Preview</h2></div>
+            {project && <span className="dimensions">{project.width} × {project.height} BLOCKS</span>}
+          </div>
+          <div className="preview-stage">
+            {project ? (
+              <div className="pixel-preview" style={{ aspectRatio: `${project.width} / ${project.height}`, gridTemplateColumns: `repeat(${project.width}, 1fr)` }}>
+                {Array.from(project.pixels, (pixel, index) => <i key={index} style={{ backgroundColor: CARPET_PALETTE[pixel].hex }} title={CARPET_PALETTE[pixel].name} />)}
+              </div>
+            ) : (
+              <div className="empty-preview"><div className="empty-icon">▦</div><strong>Your map art appears here</strong><span>Choose an image to generate a carpet layout.</span></div>
+            )}
+          </div>
+          <div className="palette-section">
+            <div className="palette-title"><h3>Carpet palette</h3><span>{counts.length} / 16 COLORS USED</span></div>
+            <div className="swatches">
+              {(project ? counts : CARPET_PALETTE.map(color => ({ ...color, count: 0 }))).map(color => (
+                <div className="swatch" key={color.id} title={color.name}>
+                  <i style={{ backgroundColor: color.hex }} />
+                  <span>{color.name}</span>
+                  {project && <small>{color.count}</small>}
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <footer>
+        <span>Built by Nordiumm</span>
+        <span>EARLY BUILD · 0.1.0</span>
+      </footer>
+    </main>
+  );
+}
