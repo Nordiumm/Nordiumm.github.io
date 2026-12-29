@@ -35,9 +35,17 @@ export function hexToRgb(hex: string): [number, number, number] {
 export function nearestCarpet(r: number, g: number, b: number): number {
   let bestIndex = 0;
   let bestDistance = Number.POSITIVE_INFINITY;
-  CARPET_PALETTE.forEach((color, index) => {
+
+  // Neutral pixels (including anti-aliased edges in QR codes and logos) must
+  // only match neutral carpets. Otherwise brown can win against mid greys.
+  const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+  const candidateColors = chroma <= 24
+    ? CARPET_PALETTE.slice(0, 4)
+    : CARPET_PALETTE;
+
+  candidateColors.forEach((color, index) => {
     const [cr, cg, cb] = hexToRgb(color.hex);
-    // Weighted distance gives green a little more influence, closer to human perception.
+    // Weighted RGB distance gives green a little more influence.
     const distance = 0.30 * (r - cr) ** 2 + 0.59 * (g - cg) ** 2 + 0.11 * (b - cb) ** 2;
     if (distance < bestDistance) {
       bestDistance = distance;
