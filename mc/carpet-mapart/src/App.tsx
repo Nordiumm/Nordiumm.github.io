@@ -6,8 +6,8 @@ type Project = { pixels: Uint8Array; width: number; height: number; sourceName: 
 
 export default function App() {
   const [project, setProject] = useState<Project | null>(null);
-  const [width, setWidth] = useState(64);
-  const [height, setHeight] = useState(64);
+  const [width, setWidth] = useState(128);
+  const [height, setHeight] = useState(128);
   const [projectName, setProjectName] = useState("Carpet Map Art");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
