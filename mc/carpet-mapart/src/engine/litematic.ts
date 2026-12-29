@@ -60,6 +60,10 @@ class NbtWriter {
   unnamedCompound(tags: Uint8Array[]): Uint8Array {
     return this.join([...tags, this.u8(0)]);
   }
+
+  rootCompound(tags: Uint8Array[]): Uint8Array {
+    return this.join([this.u8(10), this.string(""), this.unnamedCompound(tags)]);
+  }
 }
 
 function packBlockStates(indices: Uint8Array, paletteSize: number): bigint[] {
@@ -107,7 +111,7 @@ export async function exportLitematic(
   // A named root TAG_Compound is required by the NBT format.
   // Previously only the compound payload was written, which produced a gzip
   // file with a .litematic extension that Litematica could not parse.
-  const root = nbt.join([nbt.u8(10), nbt.string(""), nbt.unnamedCompound([
+  const root = nbt.rootCompound([
     nbt.int("MinecraftDataVersion", 4189),
     nbt.int("Version", 6),
     nbt.int("SubVersion", 1),
@@ -123,7 +127,7 @@ export async function exportLitematic(
       size(width, 1, height)
     ]),
     nbt.compound("Regions", [region])
-  ])]);
+  ]);
   const compressed = new Blob([root]).stream().pipeThrough(new CompressionStream("gzip"));
   return new Blob([await new Response(compressed).arrayBuffer()], { type: "application/gzip" });
 }
