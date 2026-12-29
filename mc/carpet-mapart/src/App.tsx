@@ -2,12 +2,13 @@ import { ChangeEvent, useMemo, useRef, useState } from "react";
 import { CARPET_PALETTE, convertPixels } from "./engine/palette";
 import { exportLitematic } from "./engine/litematic";
 
-type Project = { pixels: Uint8Array; width: number; height: number; sourceName: string };
+type Project = { pixels: Uint8Array; sourceImageData: ImageData; width: number; height: number; sourceName: string };
 
 export default function App() {
   const [project, setProject] = useState<Project | null>(null);
   const [width, setWidth] = useState(128);
   const [height, setHeight] = useState(128);
+  const [mode, setMode] = useState<"monochrome" | "full-color">("monochrome");
   const [projectName, setProjectName] = useState("Carpet Map Art");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -41,7 +42,7 @@ export default function App() {
       context.imageSmoothingQuality = "high";
       context.drawImage(image, 0, 0, width, height);
       const imageData = context.getImageData(0, 0, width, height);
-      setProject({ pixels: convertPixels(imageData, width, height), width, height, sourceName: file.name });
+      setProject({ pixels: convertPixels(imageData, width, height, mode), sourceImageData: imageData, width, height, sourceName: file.name });
       URL.revokeObjectURL(url);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not read that image.");
@@ -51,17 +52,14 @@ export default function App() {
 
   function resizeProject(nextWidth: number, nextHeight: number) {
     if (!project) return;
+
     const source = document.createElement("canvas");
     source.width = project.width;
     source.height = project.height;
     const sourceContext = source.getContext("2d");
     if (!sourceContext) return;
-    const image = sourceContext.createImageData(project.width, project.height);
-    project.pixels.forEach((index, i) => {
-      const [r, g, b] = CARPET_PALETTE[index].hex.match(/[0-9a-f]{2}/gi)!.map(v => parseInt(v, 16));
-      image.data.set([r, g, b, 255], i * 4);
-    });
-    sourceContext.putImageData(image, 0, 0);
+    sourceContext.putImageData(project.sourceImageData, 0, 0);
+
     const target = document.createElement("canvas");
     target.width = nextWidth;
     target.height = nextHeight;
@@ -70,11 +68,23 @@ export default function App() {
     context.imageSmoothingEnabled = true;
     context.imageSmoothingQuality = "high";
     context.drawImage(source, 0, 0, nextWidth, nextHeight);
+
+    const sourceImageData = context.getImageData(0, 0, nextWidth, nextHeight);
     setProject({
-      pixels: convertPixels(context.getImageData(0, 0, nextWidth, nextHeight), nextWidth, nextHeight),
+      pixels: convertPixels(sourceImageData, nextWidth, nextHeight, mode),
+      sourceImageData,
       width: nextWidth,
       height: nextHeight,
       sourceName: project.sourceName
+    });
+  }
+
+  function changeMode(nextMode: "monochrome" | "full-color") {
+    setMode(nextMode);
+    if (!project) return;
+    setProject({
+      ...project,
+      pixels: convertPixels(project.sourceImageData, project.width, project.height, nextMode)
     });
   }
 
@@ -127,7 +137,16 @@ export default function App() {
           </div>
           <p className="hint">One pixel equals one carpet block. Maximum size: 256 × 256.</p>
 
-          <div className="panel-heading settings-heading"><span>03</span><h2>Export</h2></div>
+          <div className="panel-heading settings-heading"><span>03</span><h2>Color mode</h2></div>
+          <label className="field-label">Conversion
+            <select className="text-input" value={mode} onChange={e => changeMode(e.target.value as "monochrome" | "full-color")}>
+              <option value="monochrome">Black &amp; white only</option>
+              <option value="full-color">All 16 carpet colors</option>
+            </select>
+          </label>
+          <p className="hint">{mode === "monochrome" ? "Every pixel becomes either white or black. Anti-aliased grey edges are thresholded, never converted to other carpet colors." : "Each pixel is matched to the nearest available carpet color."}</p>
+
+          <div className="panel-heading settings-heading"><span>04</span><h2>Export</h2></div>
           <label className="field-label">Schematic name
             <input className="text-input" value={projectName} maxLength={64} onChange={e => setProjectName(e.target.value)} />
           </label>
@@ -141,7 +160,7 @@ export default function App() {
 
         <section className="panel preview-panel">
           <div className="preview-head">
-            <div className="panel-heading"><span>04</span><h2>Preview</h2></div>
+            <div className="panel-heading"><span>05</span><h2>Preview</h2></div>
             {project && <span className="dimensions">{project.width} × {project.height} BLOCKS</span>}
           </div>
           <div className="preview-stage">
@@ -154,7 +173,7 @@ export default function App() {
             )}
           </div>
           <div className="palette-section">
-            <div className="palette-title"><h3>Carpet palette</h3><span>{counts.length} / 16 COLORS USED</span></div>
+            <div className="palette-title"><h3>Carpet palette</h3><span>{counts.length} / {mode === "monochrome" ? 2 : 16} COLORS USED</span></div>
             <div className="swatches">
               {(project ? counts : CARPET_PALETTE.map(color => ({ ...color, count: 0 }))).map(color => (
                 <div className="swatch" key={color.id} title={color.name}>
