@@ -55,15 +55,24 @@ export function nearestCarpet(r: number, g: number, b: number): number {
   return bestIndex;
 }
 
-export function convertPixels(imageData: ImageData, width: number, height: number): Uint8Array {
+export type ConversionMode = "monochrome" | "full-color";
+
+export function convertPixels(imageData: ImageData, width: number, height: number, mode: ConversionMode = "full-color"): Uint8Array {
   const result = new Uint8Array(width * height);
   for (let i = 0; i < result.length; i++) {
     const offset = i * 4;
-    result[i] = nearestCarpet(
-      imageData.data[offset],
-      imageData.data[offset + 1],
-      imageData.data[offset + 2]
-    );
+    const r = imageData.data[offset];
+    const g = imageData.data[offset + 1];
+    const b = imageData.data[offset + 2];
+
+    if (mode === "monochrome") {
+      // Hard threshold: anti-aliased greys become either white or black.
+      // Monochrome mode can only output palette index 0 (white) or 3 (black).
+      const brightness = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      result[i] = brightness >= 128 ? 0 : 3;
+    } else {
+      result[i] = nearestCarpet(r, g, b);
+    }
   }
   return result;
 }
