@@ -87,14 +87,20 @@ export async function exportLitematic(
 ): Promise<Blob> {
   const nbt = new NbtWriter();
   const used = [...new Set(pixels)].sort((a, b) => a - b);
-  const paletteIndex = new Map(used.map((color, index) => [color, index]));
+
+  // Litematica reserves palette index 0 for air, even when the schematic
+  // contains no air blocks. Carpet entries must therefore start at index 1.
+  const paletteIndex = new Map(used.map((color, index) => [color, index + 1]));
   const remapped = Uint8Array.from(pixels, color => paletteIndex.get(color)!);
-  const palette = used.map(colorIndex => {
-    const color = CARPET_PALETTE[colorIndex];
-    return nbt.unnamedCompound([
-      nbt.stringTag("Name", `minecraft:${color.id}_carpet`)
-    ]);
-  });
+  const palette = [
+    nbt.unnamedCompound([nbt.stringTag("Name", "minecraft:air")]),
+    ...used.map(colorIndex => {
+      const color = CARPET_PALETTE[colorIndex];
+      return nbt.unnamedCompound([
+        nbt.stringTag("Name", `minecraft:${color.id}_carpet`)
+      ]);
+    })
+  ];
 
   const now = BigInt(Date.now());
   const size = (x: number, y: number, z: number) => nbt.compound("EnclosingSize", [
