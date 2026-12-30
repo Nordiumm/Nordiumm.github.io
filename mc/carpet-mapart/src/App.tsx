@@ -106,6 +106,11 @@ export default function App() {
     event.currentTarget.blur();
   }
 
+  function stepMapSize(axis: "wide" | "tall", amount: number) {
+    if (axis === "wide") changeMapSize(mapsWide + amount, mapsTall);
+    else changeMapSize(mapsWide, mapsTall + amount);
+  }
+
   function changeMode(nextMode: "monochrome" | "full-color") {
     setMode(nextMode);
     if (!project) return;
@@ -159,8 +164,8 @@ export default function App() {
 
           <div className="panel-heading settings-heading"><span>02</span><h2>Map size</h2></div>
           <div className="dimension-grid map-size-inputs">
-            <label>Wide <input aria-label="Maps wide" type="number" min="1" value={mapsWideInput} onChange={e => setMapsWideInput(e.target.value)} onKeyDown={e => applyMapSizeOnEnter(e, "wide")} style={{ width: "64px" }} /> ×</label>
-            <label>Tall <input aria-label="Maps tall" type="number" min="1" value={mapsTallInput} onChange={e => setMapsTallInput(e.target.value)} onKeyDown={e => applyMapSizeOnEnter(e, "tall")} style={{ width: "64px" }} /></label>
+            <label>Wide <span className="number-control"><input aria-label="Maps wide" type="number" min="1" value={mapsWideInput} onChange={e => setMapsWideInput(e.target.value)} onKeyDown={e => applyMapSizeOnEnter(e, "wide")} /><span className="number-arrows"><button type="button" aria-label="Increase map width" onClick={() => stepMapSize("wide", 1)}>⌃</button><button type="button" aria-label="Decrease map width" onClick={() => stepMapSize("wide", -1)}>⌄</button></span></span> ×</label>
+            <label>Tall <span className="number-control"><input aria-label="Maps tall" type="number" min="1" value={mapsTallInput} onChange={e => setMapsTallInput(e.target.value)} onKeyDown={e => applyMapSizeOnEnter(e, "tall")} /><span className="number-arrows"><button type="button" aria-label="Increase map height" onClick={() => stepMapSize("tall", 1)}>⌃</button><button type="button" aria-label="Decrease map height" onClick={() => stepMapSize("tall", -1)}>⌄</button></span></span></label>
           </div>
           <p className="hint">{totalMaps} {totalMaps === 1 ? "map" : "maps"} total · {width} × {height} carpet blocks. Each map covers 128 × 128 blocks.</p>
 
