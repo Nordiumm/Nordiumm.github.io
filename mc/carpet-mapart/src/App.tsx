@@ -145,8 +145,7 @@ export default function App() {
 
           <div className="panel-heading settings-heading"><span>02</span><h2>Map size</h2></div>
           <div className="dimension-grid">
-            <label>Wide <input type="number" min="1" max="16" value={mapsWide} onChange={e => changeMapSize(Number(e.target.value), mapsTall)} /></label>
-            <span aria-hidden="true">×</span>
+            <label>Wide <input type="number" min="1" max="16" value={mapsWide} onChange={e => changeMapSize(Number(e.target.value), mapsTall)} /> ×</label>
             <label>Tall <input type="number" min="1" max="16" value={mapsTall} onChange={e => changeMapSize(mapsWide, Number(e.target.value))} /></label>
           </div>
           <p className="hint">{totalMaps} {totalMaps === 1 ? "map" : "maps"} total · {width} × {height} carpet blocks. Each map covers 128 × 128 blocks.</p>
