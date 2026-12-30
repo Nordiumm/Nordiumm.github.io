@@ -14,6 +14,11 @@ export default function App() {
   const [error, setError] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
 
+  // A standard Minecraft map covers 128 × 128 blocks.
+  const mapsWide = Math.ceil(width / 128);
+  const mapsTall = Math.ceil(height / 128);
+  const totalMaps = mapsWide * mapsTall;
+
   const counts = useMemo(() => {
     if (!project) return [];
     return CARPET_PALETTE.map((color, index) => ({
@@ -136,6 +141,7 @@ export default function App() {
             <label>Height <input type="number" min="1" max="256" value={height} onChange={e => setHeight(Math.max(1, Math.min(256, Number(e.target.value) || 1)))} onBlur={() => project && resizeProject(width, height)} /></label>
           </div>
           <p className="hint">One pixel equals one carpet block. Maximum size: 256 × 256.</p>
+          <p className="hint"><strong>Maps needed:</strong> {mapsWide} wide × {mapsTall} tall · {totalMaps} {totalMaps === 1 ? "map" : "maps"} total. Each map covers 128 × 128 blocks.</p>
 
           <div className="panel-heading settings-heading"><span>03</span><h2>Color mode</h2></div>
           <label className="field-label">Conversion
