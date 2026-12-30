@@ -6,17 +6,17 @@ type Project = { pixels: Uint8Array; sourceImageData: ImageData; width: number; 
 
 export default function App() {
   const [project, setProject] = useState<Project | null>(null);
-  const [width, setWidth] = useState(128);
-  const [height, setHeight] = useState(128);
+  const [mapsWide, setMapsWide] = useState(1);
+  const [mapsTall, setMapsTall] = useState(1);
+  const width = mapsWide * 128;
+  const height = mapsTall * 128;
   const [mode, setMode] = useState<"monochrome" | "full-color">("monochrome");
   const [projectName, setProjectName] = useState("Carpet Map Art");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // A standard Minecraft map covers 128 × 128 blocks.
-  const mapsWide = Math.ceil(width / 128);
-  const mapsTall = Math.ceil(height / 128);
+  // Each standard Minecraft map covers 128 × 128 blocks.
   const totalMaps = mapsWide * mapsTall;
 
   const counts = useMemo(() => {
@@ -84,6 +84,14 @@ export default function App() {
     });
   }
 
+  function changeMapSize(nextMapsWide: number, nextMapsTall: number) {
+    const safeWide = Math.max(1, Math.min(16, Math.floor(nextMapsWide) || 1));
+    const safeTall = Math.max(1, Math.min(16, Math.floor(nextMapsTall) || 1));
+    setMapsWide(safeWide);
+    setMapsTall(safeTall);
+    if (project) resizeProject(safeWide * 128, safeTall * 128);
+  }
+
   function changeMode(nextMode: "monochrome" | "full-color") {
     setMode(nextMode);
     if (!project) return;
@@ -135,13 +143,13 @@ export default function App() {
           </button>
           <input ref={inputRef} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={loadImage} />
 
-          <div className="panel-heading settings-heading"><span>02</span><h2>Dimensions</h2></div>
+          <div className="panel-heading settings-heading"><span>02</span><h2>Map size</h2></div>
           <div className="dimension-grid">
-            <label>Width <input type="number" min="1" max="256" value={width} onChange={e => setWidth(Math.max(1, Math.min(256, Number(e.target.value) || 1)))} onBlur={() => project && resizeProject(width, height)} /></label>
-            <label>Height <input type="number" min="1" max="256" value={height} onChange={e => setHeight(Math.max(1, Math.min(256, Number(e.target.value) || 1)))} onBlur={() => project && resizeProject(width, height)} /></label>
+            <label>Wide <input type="number" min="1" max="16" value={mapsWide} onChange={e => changeMapSize(Number(e.target.value), mapsTall)} /></label>
+            <span aria-hidden="true">×</span>
+            <label>Tall <input type="number" min="1" max="16" value={mapsTall} onChange={e => changeMapSize(mapsWide, Number(e.target.value))} /></label>
           </div>
-          <p className="hint">One pixel equals one carpet block. Maximum size: 256 × 256.</p>
-          <p className="hint"><strong>Maps needed:</strong> {mapsWide} wide × {mapsTall} tall · {totalMaps} {totalMaps === 1 ? "map" : "maps"} total. Each map covers 128 × 128 blocks.</p>
+          <p className="hint">{totalMaps} {totalMaps === 1 ? "map" : "maps"} total · {width} × {height} carpet blocks. Each map covers 128 × 128 blocks.</p>
 
           <div className="panel-heading settings-heading"><span>03</span><h2>Color mode</h2></div>
           <label className="field-label">Conversion
