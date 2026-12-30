@@ -1,4 +1,4 @@
-import { ChangeEvent, useMemo, useRef, useState } from "react";
+import { ChangeEvent, KeyboardEvent, useMemo, useRef, useState } from "react";
 import { CARPET_PALETTE, convertPixels } from "./engine/palette";
 import { exportLitematic } from "./engine/litematic";
 
@@ -8,6 +8,8 @@ export default function App() {
   const [project, setProject] = useState<Project | null>(null);
   const [mapsWide, setMapsWide] = useState(1);
   const [mapsTall, setMapsTall] = useState(1);
+  const [mapsWideInput, setMapsWideInput] = useState("1");
+  const [mapsTallInput, setMapsTallInput] = useState("1");
   const width = mapsWide * 128;
   const height = mapsTall * 128;
   const [mode, setMode] = useState<"monochrome" | "full-color">("monochrome");
@@ -85,11 +87,23 @@ export default function App() {
   }
 
   function changeMapSize(nextMapsWide: number, nextMapsTall: number) {
-    const safeWide = Math.max(1, Math.min(16, Math.floor(nextMapsWide) || 1));
-    const safeTall = Math.max(1, Math.min(16, Math.floor(nextMapsTall) || 1));
+    const safeWide = Number.isSafeInteger(nextMapsWide) && nextMapsWide > 0 ? nextMapsWide : 1;
+    const safeTall = Number.isSafeInteger(nextMapsTall) && nextMapsTall > 0 ? nextMapsTall : 1;
     setMapsWide(safeWide);
     setMapsTall(safeTall);
+    setMapsWideInput(String(safeWide));
+    setMapsTallInput(String(safeTall));
     if (project) resizeProject(safeWide * 128, safeTall * 128);
+  }
+
+  function applyMapSizeOnEnter(event: KeyboardEvent<HTMLInputElement>, axis: "wide" | "tall") {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    const parsed = Number(axis === "wide" ? mapsWideInput : mapsTallInput);
+    const value = Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 1;
+    if (axis === "wide") changeMapSize(value, mapsTall);
+    else changeMapSize(mapsWide, value);
+    event.currentTarget.blur();
   }
 
   function changeMode(nextMode: "monochrome" | "full-color") {
@@ -144,9 +158,9 @@ export default function App() {
           <input ref={inputRef} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={loadImage} />
 
           <div className="panel-heading settings-heading"><span>02</span><h2>Map size</h2></div>
-          <div className="dimension-grid">
-            <label>Wide <input type="number" min="1" max="16" value={mapsWide} onChange={e => changeMapSize(Number(e.target.value), mapsTall)} /> ×</label>
-            <label>Tall <input type="number" min="1" max="16" value={mapsTall} onChange={e => changeMapSize(mapsWide, Number(e.target.value))} /></label>
+          <div className="dimension-grid map-size-inputs">
+            <label>Wide <input aria-label="Maps wide" type="number" min="1" value={mapsWideInput} onChange={e => setMapsWideInput(e.target.value)} onKeyDown={e => applyMapSizeOnEnter(e, "wide")} style={{ width: "64px" }} /> ×</label>
+            <label>Tall <input aria-label="Maps tall" type="number" min="1" value={mapsTallInput} onChange={e => setMapsTallInput(e.target.value)} onKeyDown={e => applyMapSizeOnEnter(e, "tall")} style={{ width: "64px" }} /></label>
           </div>
           <p className="hint">{totalMaps} {totalMaps === 1 ? "map" : "maps"} total · {width} × {height} carpet blocks. Each map covers 128 × 128 blocks.</p>
 
