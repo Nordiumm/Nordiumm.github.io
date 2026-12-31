@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#111315">
+<meta name="description" content="Calculate Roblox GUI position values and generate UDim2 code."><title>UI Position Calculator · Roblox</title><link rel="stylesheet" href="/tools.css">
+<style>
+.mode-row{display:flex;gap:7px;margin:0 0 18px}.mode-button{padding:9px 13px;color:#c5cdd4;background:#15191c;border:1px solid #3b434a;border-radius:4px;font:inherit;font-size:11px;cursor:pointer}.mode-button[aria-pressed=true]{color:#111820;background:#c0cfdb;border-color:#c0cfdb}.preview{position:relative;width:100%;aspect-ratio:16/9;min-height:180px;max-height:380px;margin-top:16px;overflow:hidden;background-color:#121518;background-image:linear-gradient(#293137 1px,transparent 1px),linear-gradient(90deg,#293137 1px,transparent 1px);background-size:10% 10%;border:1px solid #3b434a;border-radius:4px}.preview-element{position:absolute;display:grid;place-items:center;min-width:12px;min-height:12px;padding:4px;color:#111820;background:#c0cfdb;border:1px solid #e5edf3;border-radius:3px;font-size:10px;font-weight:650;white-space:nowrap;transform:translate(var(--anchor-x),var(--anchor-y));}.preview-crosshair{position:absolute;width:9px;height:9px;border:1px solid #e8edf1;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none}
+@media(max-width:620px){.preview{min-height:150px}}
+</style>
+</head>
+<body><main class="shell">
+<div class="topline"><a class="back" href="/rblx/">← Roblox tools</a></div>
+<header class="tool-header"><h1>UI Position Calculator</h1><p class="intro" style="padding:0"><span style="color:#a7afb7;font-size:13px;line-height:1.7">Calculate Roblox GUI position values, configure the AnchorPoint, and preview the result.</span></p></header>
+<section class="tool-panel">
+<h2 class="section-title">Parent container</h2>
+<div class="field-grid">
+<label class="field">Parent width (px)<input id="parentWidth" type="number" min="1" step="1" value="1920"></label>
+<label class="field">Parent height (px)<input id="parentHeight" type="number" min="1" step="1" value="1080"></label>
+</div>
+<h2 class="section-title" style="margin-top:22px">Position</h2>
+<div class="mode-row"><button class="mode-button" id="scaleMode" type="button" aria-pressed="true">Scale</button><button class="mode-button" id="offsetMode" type="button" aria-pressed="false">Offset</button></div>
+<div class="field-grid">
+<label class="field">X position (px)<input id="positionX" type="number" step="1" value="960"></label>
+<label class="field">Y position (px)<input id="positionY" type="number" step="1" value="540"></label>
+</div>
+<h2 class="section-title" style="margin-top:22px">Anchor point</h2>
+<div class="field-grid">
+<label class="field">Anchor X (0–1)<input id="anchorX" type="number" min="0" max="1" step="0.05" value="0.5"></label>
+<label class="field">Anchor Y (0–1)<input id="anchorY" type="number" min="0" max="1" step="0.05" value="0.5"></label>
+</div>
+<h2 class="section-title" style="margin-top:22px">Element preview size</h2>
+<div class="field-grid">
+<label class="field">Element width (px)<input id="elementWidth" type="number" min="1" step="1" value="300"></label>
+<label class="field">Element height (px)<input id="elementHeight" type="number" min="1" step="1" value="100"></label>
+</div>
+<div class="result"><span class="result-label">Generated Position</span><strong class="result-value" id="resultValue">—</strong><div class="code-result" id="codeResult">UDim2.new(0.5, 0, 0.5, 0)</div><div class="actions"><button class="button" id="copyButton" type="button">Copy Luau</button><button class="button secondary" id="resetButton" type="button">Reset</button></div></div>
+<h2 class="section-title" style="margin-top:22px">Live preview</h2><div class="preview" id="preview"><div class="preview-crosshair" id="crosshair"></div><div class="preview-element" id="previewElement">UI Element</div></div>
+<p class="note">Position values describe where the AnchorPoint sits inside its parent. Scale is relative to the parent size; Offset uses pixels. The preview is proportional to the dimensions entered above.</p>
+</section></main>
+<script>
+const ids=["parentWidth","parentHeight","positionX","positionY","anchorX","anchorY","elementWidth","elementHeight"];const fields=Object.fromEntries(ids.map(id=>[id,document.getElementById(id)]));const resultValue=document.getElementById("resultValue"),codeResult=document.getElementById("codeResult"),copyButton=document.getElementById("copyButton"),preview=document.getElementById("preview"),element=document.getElementById("previewElement"),crosshair=document.getElementById("crosshair");let mode="scale";
+const fmt=n=>Number(n.toFixed(6)).toString();
+function calculate(){const v=Object.fromEntries(ids.map(id=>[id,Number(fields[id].value)]));const valid=Object.values(v).every(Number.isFinite)&&v.parentWidth>0&&v.parentHeight>0&&v.elementWidth>0&&v.elementHeight>0&&v.anchorX>=0&&v.anchorX<=1&&v.anchorY>=0&&v.anchorY<=1;if(!valid){resultValue.textContent="Enter valid dimensions";codeResult.textContent="Parent dimensions and element dimensions must be greater than zero. Anchor values must be between 0 and 1.";copyButton.disabled=true;return}
+const sx=mode==="scale"?v.positionX/v.parentWidth:0,ox=mode==="offset"?v.positionX:0,sy=mode==="scale"?v.positionY/v.parentHeight:0,oy=mode==="offset"?v.positionY:0;const code="UDim2.new("+fmt(sx)+", "+fmt(ox)+", "+fmt(sy)+", "+fmt(oy)+")";resultValue.textContent=mode==="scale"?"X: "+fmt(sx)+"  ·  Y: "+fmt(sy):"X: "+fmt(ox)+" px  ·  Y: "+fmt(oy)+" px";codeResult.textContent=code;copyButton.dataset.copy=code;copyButton.disabled=false;
+const left=(v.positionX/v.parentWidth)*100,top=(v.positionY/v.parentHeight)*100;element.style.left=left+"%";element.style.top=top+"%";element.style.width=(v.elementWidth/v.parentWidth*100)+"%";element.style.height=(v.elementHeight/v.parentHeight*100)+"%";element.style.setProperty("--anchor-x",(-v.anchorX*100)+"%");element.style.setProperty("--anchor-y",(-v.anchorY*100)+"%");crosshair.style.left=left+"%";crosshair.style.top=top+"%";
+}
+ids.forEach(id=>fields[id].addEventListener("input",calculate));function setMode(next){mode=next;document.getElementById("scaleMode").setAttribute("aria-pressed",String(mode==="scale"));document.getElementById("offsetMode").setAttribute("aria-pressed",String(mode==="offset"));calculate()}document.getElementById("scaleMode").addEventListener("click",()=>setMode("scale"));document.getElementById("offsetMode").addEventListener("click",()=>setMode("offset"));
+copyButton.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(copyButton.dataset.copy);copyButton.textContent="Copied";setTimeout(()=>copyButton.textContent="Copy Luau",1400)}catch{copyButton.textContent="Copy unavailable";setTimeout(()=>copyButton.textContent="Copy Luau",1400)}});
+document.getElementById("resetButton").addEventListener("click",()=>{const defaults={parentWidth:1920,parentHeight:1080,positionX:960,positionY:540,anchorX:.5,anchorY:.5,elementWidth:300,elementHeight:100};Object.entries(defaults).forEach(([id,value])=>fields[id].value=value);setMode("scale")});calculate();
+</script></body></html>
