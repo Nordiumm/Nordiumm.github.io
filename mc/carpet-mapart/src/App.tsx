@@ -57,7 +57,7 @@ export default function App() {
       })
     ];
     try {
-      await navigator.clipboard.writeText(lines.join("\\n"));
+      await navigator.clipboard.writeText(lines.join("\n"));
       setMaterialsCopied(true);
       window.setTimeout(() => setMaterialsCopied(false), 1800);
     } catch {
