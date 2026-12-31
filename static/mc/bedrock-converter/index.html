@@ -130,7 +130,7 @@ async function loadPack(file){
  setStatus('Reading resource pack…');
  try{
   sourceFile=file;sourcePack=await JSZip.loadAsync(file);
-  glyphs=[];
+  glyphs=[];textureProviders=[];textureAnalysis=[];mapping=[];
   const fontFiles=Object.keys(sourcePack.files).filter(p=>/^assets\/[^/]+\/font\/.+\.json$/i.test(p)&&!sourcePack.files[p].dir);
   for(const path of fontFiles){
    try{const json=JSON.parse(await sourcePack.file(path).async('string'));glyphs.push(...parseGlyphs(path,json))}
@@ -164,7 +164,7 @@ document.getElementById('download-textures').addEventListener('click',async()=>{
   if(!manifest.length){setStatus('No readable referenced textures were found to export.','error');return}
   out.file('font-texture-analysis.json',JSON.stringify({format:'nordiumm-font-texture-bundle-v1',sourcePack:sourceFile.name,textures:manifest},null,2));
   const blob=await out.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}});
-  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=sourceFile.name.replace(/\\.zip$/i,'')+'-font-textures.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=sourceFile.name.replace(/\.zip$/i,'')+'-font-textures.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   setStatus('Exported '+manifest.length+' readable font texture(s) and their analysis manifest.','good');
  }catch(e){setStatus('Could not export font textures: '+e.message,'error')}
 });
