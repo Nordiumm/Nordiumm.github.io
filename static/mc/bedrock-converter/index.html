@@ -169,7 +169,8 @@ async function loadPack(file){
   document.getElementById('glyph-count').textContent=glyphs.length;
   document.getElementById('duplicate-count').textContent=dupes.size;
   results.hidden=false;document.getElementById('mapping-output').hidden=true;
-  buildRemappingPlan(true);\n  setStatus('Loaded '+file.name+'. Found '+fontFiles.length+' font JSON file(s), '+modelFiles.length+' model JSON file(s), '+glyphs.length+' bitmap glyph cell(s), and '+textureAnalysis.length+' referenced texture(s). Automatically prepared '+mapping.length+' private-use glyph mapping(s).','good');
+  buildRemappingPlan(true);
+  setStatus('Loaded '+file.name+'. Found '+fontFiles.length+' font JSON file(s), '+modelFiles.length+' model JSON file(s), '+glyphs.length+' bitmap glyph cell(s), and '+textureAnalysis.length+' referenced texture(s). Automatically prepared '+mapping.length+' private-use glyph mapping(s).','good');
  }catch(e){sourcePack=null;setStatus('Could not read this ZIP file: '+e.message,'error')}
 }
 fileInput.addEventListener('change',e=>loadPack(e.target.files[0]));
