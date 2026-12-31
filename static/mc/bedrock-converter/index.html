@@ -238,7 +238,7 @@ document.getElementById('download-bedrock').addEventListener('click',async()=>{
    'See conversion-report.json for the source-to-Bedrock texture path list.'
   ].join('\n'));
   const blob=await out.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}});
-  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=sourceFile.name.replace(/\.zip$/i,'')+'-bedrock-textures.mcpack';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=(sourceFile.name.replace(/\.[^.]+$/,'')||'Resource-Pack')+'-Bedrock.mcpack';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   setStatus('Generated Bedrock .mcpack with '+report.length+' readable textures, a manifest and item texture atlas. Java models, fonts and Geyser item mappings still need conversion.','good');
  }catch(e){setStatus('Could not generate the Bedrock pack: '+e.message,'error')}
 });
@@ -377,7 +377,7 @@ document.getElementById('download-java').addEventListener('click',async()=>{
   const manifest={format:'nordiumm-java-glyph-remap-v1',sourcePack:sourceFile.name,scope:document.getElementById('scope').value,mappings:mapping.map(({font,codepoint,newCodepoint,cell,provider})=>({font,source:'U+'+hex(codepoint),target:'U+'+hex(newCodepoint),cell,texture:provider}))};
   zip.file('glyph-remapping-plan.json',JSON.stringify(manifest,null,2));
   const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}});
-  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=sourceFile.name.replace(/\.zip$/i,'')+'-remapped-java.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=(sourceFile.name.replace(/\.[^.]+$/,'')||'Resource-Pack')+'-Remapped-Java.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   setStatus('Remapped Java pack exported. Update server/plugin text references using glyph-remapping-plan.json.','good');
  }catch(e){setStatus('Could not generate the remapped Java pack: '+e.message,'error')}
 });
