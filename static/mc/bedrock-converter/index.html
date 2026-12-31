@@ -24,6 +24,16 @@
 <div class="stat"><strong id="glyph-count">0</strong><span>Bitmap glyphs found</span></div>
 <div class="stat"><strong id="duplicate-count">0</strong><span>Repeated codepoints</span></div>
 </div>
+<div id="texture-output" hidden>
+<div class="section-head"><h2>Bitmap texture analysis</h2><button class="button secondary small-button" id="download-textures">Export referenced textures</button></div>
+<div class="stat-grid">
+<div class="stat"><strong id="texture-count">0</strong><span>Referenced textures</span></div>
+<div class="stat"><strong id="texture-found">0</strong><span>Textures found</span></div>
+<div class="stat"><strong id="texture-missing">0</strong><span>Missing or unreadable</span></div>
+</div>
+<div class="table-wrap"><table><thead><tr><th>Texture resource</th><th>Image size</th><th>Glyph grid</th><th>File status</th></tr></thead><tbody id="texture-rows"></tbody></table></div>
+<p class="note" id="texture-note"></p>
+</div>
 <div class="section-head"><h2>Unicode remapping</h2></div>
 <div class="field-grid">
 <label class="field">First destination codepoint
@@ -51,7 +61,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 const fileInput=document.getElementById('pack-file'),drop=document.getElementById('drop-zone'),statusEl=document.getElementById('status'),results=document.getElementById('results');
-let sourcePack=null, glyphs=[], mapping=[], sourceFile=null;
+let sourcePack=null, glyphs=[], mapping=[], sourceFile=null, textureProviders=[], textureAnalysis=[];
 const setStatus=(message,type='')=>{statusEl.className='status '+type;statusEl.textContent=message};
 function hex(cp){return cp.toString(16).toUpperCase().padStart(cp<=0xFFFF?4:5,'0')}
 function isPrivateUse(cp){return cp>=0xE000&&cp<=0xF8FF||cp>=0xF0000&&cp<=0xFFFFD||cp>=0x100000&&cp<=0x10FFFD}
@@ -69,6 +79,50 @@ function parseGlyphs(path,data){
  }
  return found;
 }
+function textureZipPath(resource){
+ const parts=String(resource).split(':');
+ const namespace=parts.length>1?parts[0]:'minecraft';
+ let path=parts.length>1?parts.slice(1).join(':'):parts[0];
+ path=path.replace(/^\\/+/, '');
+ if(path.startsWith('textures/'))path=path.slice('textures/'.length);
+ return 'assets/'+namespace+'/textures/'+path;
+}
+async function analyzeTextures(){
+ const grouped=new Map();
+ for(const item of textureProviders){
+  const key=item.resource;
+  if(!grouped.has(key))grouped.set(key,{resource:key,zipPath:textureZipPath(key),providers:[]});
+  grouped.get(key).providers.push(item);
+ }
+ textureAnalysis=[];
+ for(const item of grouped.values()){
+  const entry=sourcePack.file(item.zipPath);
+  const result={...item,exists:!!entry,width:null,height:null,readable:false,divisible:true};
+  if(entry){
+   try{
+    const blob=await entry.async('blob');
+    const bitmap=await createImageBitmap(blob);
+    result.width=bitmap.width;result.height=bitmap.height;result.readable=true;bitmap.close();
+    result.divisible=item.providers.every(p=>p.gridWidth>0&&p.gridHeight>0&&result.width%p.gridWidth===0&&result.height%p.gridHeight===0);
+   }catch(e){result.error=e.message}
+  }
+  textureAnalysis.push(result);
+ }
+ const found=textureAnalysis.filter(x=>x.readable).length;
+ document.getElementById('texture-count').textContent=textureAnalysis.length;
+ document.getElementById('texture-found').textContent=found;
+ document.getElementById('texture-missing').textContent=textureAnalysis.length-found;
+ const body=document.getElementById('texture-rows');body.replaceChildren();
+ for(const item of textureAnalysis){
+  const tr=document.createElement('tr');
+  const grid=[...new Set(item.providers.map(p=>p.gridWidth+' × '+p.gridHeight))].join(', ');
+  const values=[item.resource,item.readable?item.width+' × '+item.height+' px':'—',grid,item.readable?(item.divisible?'Readable':'Grid does not divide evenly'):item.exists?'Unreadable image':'File not found'];
+  for(const value of values){const td=document.createElement('td');td.textContent=value;tr.appendChild(td)}
+  body.appendChild(tr);
+ }
+ document.getElementById('texture-output').hidden=false;
+ document.getElementById('texture-note').textContent='Texture paths are resolved using Java resource-pack conventions. Grid values are the character-grid columns × rows from the font JSON; this checks dimensions but does not yet convert the image into a Bedrock font.';
+}
 async function loadPack(file){
  if(!file)return;
  if(!window.JSZip){setStatus('ZIP reader failed to load. Check your connection and try again.','error');return}
@@ -82,7 +136,7 @@ async function loadPack(file){
    try{const json=JSON.parse(await sourcePack.file(path).async('string'));glyphs.push(...parseGlyphs(path,json))}
    catch(e){console.warn('Could not parse font file',path,e)}
   }
-  const seen=new Set(),dupes=new Set();
+  await analyzeTextures();\n  const seen=new Set(),dupes=new Set();
   for(const g of glyphs){if(seen.has(g.codepoint))dupes.add(g.codepoint);seen.add(g.codepoint)}
   document.getElementById('font-count').textContent=fontFiles.length;
   document.getElementById('glyph-count').textContent=glyphs.length;
@@ -95,6 +149,24 @@ fileInput.addEventListener('change',e=>loadPack(e.target.files[0]));
 drop.addEventListener('dragover',e=>{e.preventDefault();drop.style.borderColor='#91a8bb'});
 drop.addEventListener('dragleave',()=>drop.style.borderColor='');
 drop.addEventListener('drop',e=>{e.preventDefault();drop.style.borderColor='';const f=e.dataTransfer.files[0];loadPack(f)});
+document.getElementById('download-textures').addEventListener('click',async()=>{
+ if(!sourcePack||!textureAnalysis.length){setStatus('Load a pack with bitmap font textures first.','error');return}
+ try{
+  setStatus('Collecting referenced font textures…');
+  const out=new JSZip(),manifest=[];
+  for(const item of textureAnalysis){
+   if(!item.readable)continue;
+   const entry=sourcePack.file(item.zipPath);if(!entry)continue;
+   out.file(item.zipPath,await entry.async('uint8array'));
+   manifest.push({resource:item.resource,path:item.zipPath,width:item.width,height:item.height,providers:item.providers.map(p=>({font:p.font,gridWidth:p.gridWidth,gridHeight:p.gridHeight}))});
+  }
+  if(!manifest.length){setStatus('No readable referenced textures were found to export.','error');return}
+  out.file('font-texture-analysis.json',JSON.stringify({format:'nordiumm-font-texture-bundle-v1',sourcePack:sourceFile.name,textures:manifest},null,2));
+  const blob=await out.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}});
+  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=sourceFile.name.replace(/\\.zip$/i,'')+'-font-textures.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  setStatus('Exported '+manifest.length+' readable font texture(s) and their analysis manifest.','good');
+ }catch(e){setStatus('Could not export font textures: '+e.message,'error')}
+});
 document.getElementById('remap').addEventListener('click',()=>{
  if(!sourcePack||!glyphs.length){setStatus('Load a pack containing Java bitmap font providers first.','error');return}
  const raw=document.getElementById('start-codepoint').value.trim().replace(/^U\+/i,'');
@@ -147,6 +219,6 @@ document.getElementById('download-map').addEventListener('click',()=>{
  const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
  a.href=url;a.download='glyph-remapping-plan.json';a.click();URL.revokeObjectURL(url);
 });
-document.getElementById('reset').addEventListener('click',()=>{sourcePack=null;sourceFile=null;glyphs=[];mapping=[];fileInput.value='';results.hidden=true;setStatus('No resource pack loaded.')});
+document.getElementById('reset').addEventListener('click',()=>{sourcePack=null;sourceFile=null;glyphs=[];mapping=[];textureProviders=[];textureAnalysis=[];fileInput.value='';results.hidden=true;document.getElementById('texture-output').hidden=true;setStatus('No resource pack loaded.')});
 </script>
 </body></html>
