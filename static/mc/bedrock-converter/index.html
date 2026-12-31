@@ -31,8 +31,8 @@
 <div class="section-head"><h2>Unicode remapping</h2></div>
 <div class="field-grid">
 <label class="field">First destination codepoint
-<input id="start-codepoint" value="F0000" spellcheck="false" autocomplete="off">
-<small>Hexadecimal, without U+. Defaults to the Supplementary Private Use Area-A.</small></label>
+<input id="start-codepoint" value="F001" spellcheck="false" autocomplete="off">
+<small>Hexadecimal, without U+. Defaults to F001 so remapped icons use the Bedrock glyph_F0.png sheet.</small></label>
 <label class="field">Remap scope
 <select id="scope"><option value="pua">Private-use characters only</option><option value="all">All detected bitmap glyphs</option></select><small>Private-use ranges include E000–F8FF, F0000–FFFFD and 100000–10FFFD.</small></label>
 <label class="field">Remapping order
@@ -80,7 +80,7 @@
 <section class="tool-panel" style="margin-top:12px">
 <h2 class="section-title">What this version checks</h2>
 <p class="note" style="margin-top:0">Scans blockstates, block and item models, bitmap-font textures, image formats, dimensions, transparency, animation metadata and missing asset references. Bedrock exports register detected block and item textures in separate atlases.</p>
-<p class="note">Default Java bitmap glyphs in assets/minecraft/font/default.json are converted into Bedrock font/glyph_XX.png sheets with dynamically sized square cells. Other font files, non-bitmap providers, Java model geometry and Geyser item mappings still need separate conversion or configuration.</p>
+<p class="note">Default Java bitmap glyphs in assets/minecraft/font/default.json are converted into Bedrock font/glyph_F0.png-style sheets with dynamically sized square cells. Other font files, non-bitmap providers, Java model geometry and Geyser item mappings still need separate conversion or configuration.</p>
 </section>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
@@ -563,45 +563,50 @@ async function extractAnimatedItemFrames(item,namespace,relative,atlasPrefix,out
 async function createBedrockFontSheets(out){
  const sourceGlyphs=glyphs.filter(g=>g.font==='assets/minecraft/font/default.json');
  const failures=[],mappings=[],pages=new Map(),bitmapCache=new Map(),seen=new Set();
+ if(sourceGlyphs.length&&!mapping.length)buildRemappingPlan(true);
+ const remappedCodepoints=new Map(mapping.map(item=>[item.font+'|'+item.codepoint,item.newCodepoint]));
  for(const glyph of sourceGlyphs){
-  if(seen.has(glyph.codepoint)){failures.push({character:glyph.character,codepoint:'U+'+hex(glyph.codepoint),reason:'Duplicate character in default.json; only the first provider occurrence is used.'});continue}
-  seen.add(glyph.codepoint);
-  if(!glyph.provider){failures.push({character:glyph.character,codepoint:'U+'+hex(glyph.codepoint),reason:'Bitmap provider has no texture file.'});continue}
+  const mappedCodepoint=remappedCodepoints.get(glyph.font+'|'+glyph.codepoint)??glyph.codepoint;
+  if(seen.has(mappedCodepoint)){failures.push({character:glyph.character,source_codepoint:'U+'+hex(glyph.codepoint),bedrock_codepoint:'U+'+hex(mappedCodepoint),reason:'Duplicate destination character; only the first provider occurrence is used.'});continue}
+  seen.add(mappedCodepoint);
+  if(!glyph.provider){failures.push({character:glyph.character,source_codepoint:'U+'+hex(glyph.codepoint),bedrock_codepoint:'U+'+hex(mappedCodepoint),reason:'Bitmap provider has no texture file.'});continue}
   const zipPath=textureZipPath(glyph.provider),entry=sourcePack.file(zipPath);
-  if(!entry){failures.push({character:glyph.character,codepoint:'U+'+hex(glyph.codepoint),texture:glyph.provider,reason:'Referenced bitmap texture is missing.'});continue}
+  if(!entry){failures.push({character:glyph.character,source_codepoint:'U+'+hex(glyph.codepoint),bedrock_codepoint:'U+'+hex(mappedCodepoint),texture:glyph.provider,reason:'Referenced bitmap texture is missing.'});continue}
   try{
    if(!bitmapCache.has(zipPath))bitmapCache.set(zipPath,await createImageBitmap(await entry.async('blob')));
    const bitmap=bitmapCache.get(zipPath);
-   if(!glyph.width||!glyph.height||bitmap.width%glyph.width!==0||bitmap.height%glyph.height!==0){failures.push({character:glyph.character,codepoint:'U+'+hex(glyph.codepoint),texture:glyph.provider,reason:'Texture dimensions do not divide evenly into the bitmap provider grid.'});continue}
+   if(!glyph.width||!glyph.height||bitmap.width%glyph.width!==0||bitmap.height%glyph.height!==0){failures.push({character:glyph.character,source_codepoint:'U+'+hex(glyph.codepoint),bedrock_codepoint:'U+'+hex(mappedCodepoint),texture:glyph.provider,reason:'Texture dimensions do not divide evenly into the bitmap provider grid.'});continue}
    const cellWidth=bitmap.width/glyph.width,cellHeight=bitmap.height/glyph.height;
-   if(!cellWidth||!cellHeight||glyph.column>=glyph.width||glyph.row>=glyph.height){failures.push({character:glyph.character,codepoint:'U+'+hex(glyph.codepoint),texture:glyph.provider,reason:'Invalid bitmap cell coordinates.'});continue}
-   const page=glyph.codepoint>>8;
+   if(!cellWidth||!cellHeight||glyph.column>=glyph.width||glyph.row>=glyph.height){failures.push({character:glyph.character,source_codepoint:'U+'+hex(glyph.codepoint),bedrock_codepoint:'U+'+hex(mappedCodepoint),texture:glyph.provider,reason:'Invalid bitmap cell coordinates.'});continue}
+   const page=mappedCodepoint>>8;
    if(!pages.has(page))pages.set(page,[]);
-   pages.get(page).push({glyph,bitmap,cellWidth,cellHeight,sx:glyph.column*cellWidth,sy:glyph.row*cellHeight});
-  }catch(e){failures.push({character:glyph.character,codepoint:'U+'+hex(glyph.codepoint),texture:glyph.provider,reason:'Could not decode bitmap texture: '+e.message})}
+   pages.get(page).push({glyph,codepoint:mappedCodepoint,bitmap,cellWidth,cellHeight,sx:glyph.column*cellWidth,sy:glyph.row*cellHeight});
+  }catch(e){failures.push({character:glyph.character,source_codepoint:'U+'+hex(glyph.codepoint),bedrock_codepoint:'U+'+hex(mappedCodepoint),texture:glyph.provider,reason:'Could not decode bitmap texture: '+e.message})}
  }
  const sheets=[];
  for(const [page,entries] of pages){
   const cellSize=Math.max(1,...entries.map(item=>Math.max(item.cellWidth,item.cellHeight)));
   const sheetSize=cellSize*16;
-  if(sheetSize>16384){for(const item of entries)failures.push({character:item.glyph.character,codepoint:'U+'+hex(item.glyph.codepoint),texture:item.glyph.provider,reason:'Required glyph sheet exceeds the browser canvas size limit.'});continue}
+  if(sheetSize>16384){for(const item of entries)failures.push({character:item.glyph.character,source_codepoint:'U+'+hex(item.glyph.codepoint),bedrock_codepoint:'U+'+hex(item.codepoint),texture:item.glyph.provider,reason:'Required glyph sheet exceeds the browser canvas size limit.'});continue}
   const canvas=document.createElement('canvas');canvas.width=sheetSize;canvas.height=sheetSize;
   const context=canvas.getContext('2d');
-  if(!context){for(const item of entries)failures.push({character:item.glyph.character,codepoint:'U+'+hex(item.glyph.codepoint),reason:'Could not create a canvas for the glyph sheet.'});continue}
+  if(!context){for(const item of entries)failures.push({character:item.glyph.character,source_codepoint:'U+'+hex(item.glyph.codepoint),bedrock_codepoint:'U+'+hex(item.codepoint),reason:'Could not create a canvas for the glyph sheet.'});continue}
   for(const item of entries){
-   const cell=item.glyph.codepoint&255,x=(cell%16)*cellSize,y=Math.floor(cell/16)*cellSize;
-   const dx=x+Math.floor((cellSize-item.cellWidth)/2),dy=y+Math.floor((cellSize-item.cellHeight)/2);
-   context.drawImage(item.bitmap,item.sx,item.sy,item.cellWidth,item.cellHeight,dx,dy,item.cellWidth,item.cellHeight);
-   mappings.push({character:item.glyph.character,codepoint:'U+'+hex(item.glyph.codepoint),texture:item.glyph.provider,source_cell:item.glyph.cell,sheet:'font/glyph_'+hex(page)+'.png',sheet_cell:(cell%16)+','+Math.floor(cell/16),source_size:item.cellWidth+'x'+item.cellHeight,cell_size:cellSize+'x'+cellSize});
+   const cell=item.codepoint&255,x=(cell%16)*cellSize,y=Math.floor(cell/16)*cellSize;
+   const scale=Math.min(cellSize*0.9/item.cellWidth,cellSize*0.9/item.cellHeight);
+   const drawWidth=item.cellWidth*scale,drawHeight=item.cellHeight*scale;
+   const dx=x+(cellSize-drawWidth)/2,dy=y+(cellSize-drawHeight)/2;
+   context.drawImage(item.bitmap,item.sx,item.sy,item.cellWidth,item.cellHeight,dx,dy,drawWidth,drawHeight);
+   mappings.push({character:item.glyph.character,source_codepoint:'U+'+hex(item.glyph.codepoint),bedrock_codepoint:'U+'+hex(item.codepoint),texture:item.glyph.provider,source_cell:item.glyph.cell,sheet:'font/glyph_'+hex(page).slice(0,2)+'.png',sheet_cell:(cell%16)+','+Math.floor(cell/16),source_size:item.cellWidth+'x'+item.cellHeight,cell_size:cellSize+'x'+cellSize,scale:Number(scale.toFixed(3))});
   }
   const blob=await new Promise((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(new Error('Could not encode glyph sheet PNG.')),'image/png'));
-  out.file('font/glyph_'+hex(page)+'.png',await blob.arrayBuffer());
-  sheets.push({path:'font/glyph_'+hex(page)+'.png',page:'U+'+hex(page<<8),width:sheetSize,height:sheetSize,cell_size:cellSize,columns:16,rows:16,glyphs:entries.length});
+  const sheetName='font/glyph_'+hex(page).slice(0,2)+'.png';
+  out.file(sheetName,await blob.arrayBuffer());
+  sheets.push({path:sheetName,page:'U+'+hex(page<<8),width:sheetSize,height:sheetSize,cell_size:cellSize,columns:16,rows:16,glyphs:entries.length});
  }
  for(const bitmap of bitmapCache.values())bitmap.close();
  return {sheets,mappings,failures,sourceGlyphCount:sourceGlyphs.length};
 }
-
 async function createBedrockPackBlob(){
  const readable=textureAnalysis.filter(item=>item.readable);
  if(!readable.length)throw new Error('No readable textures are available for the Bedrock pack.');
