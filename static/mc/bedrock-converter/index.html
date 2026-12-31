@@ -433,10 +433,15 @@ async function createBedrockPackBlob(){
     if(item.animation){
      const converted=await createBedrockFlipbook(item,atlasKey,bedrockTexture);
      item.animation.conversion=converted.status;
+     const animationRecord=animationAnalysis.find(record=>record.resource===item.resource);if(animationRecord)animationRecord.conversion=converted.status;
      if(converted.entry){flipbookEntries.push(converted.entry);convertedAnimations.push({resource:item.resource,atlas_tile:atlasKey,bedrock_texture:bedrockTexture,status:converted.status,frames:converted.entry.frames.length,ticks_per_frame:converted.entry.ticks_per_frame})}
     }
-   }else itemTextureData[atlasKey]={textures:[bedrockTexture]};
-   report.push({java_resource:item.resource,category,source_path:item.zipPath,bedrock_texture:bedrockTexture,atlas_key:atlasKey,width:item.width,height:item.height,alpha:item.alphaChecked?item.alpha:null,dimension_status:item.dimensionStatus||null,animation:item.animation?.conversion||item.animation?.compatibility||'Static',referenced_by:[...new Set(item.sources)]});
+   }else{
+    itemTextureData[atlasKey]={textures:[bedrockTexture]};
+    if(item.animation&&!item.animation.conversion)item.animation.conversion='Not converted: Bedrock flipbook export is currently limited to block textures.';
+   }
+   const animationStatus=category==='Block'?(item.animation?.conversion||item.animation?.compatibility||'Static'):(item.animation?'Not converted: animated item textures are not supported.':'Static');
+   report.push({java_resource:item.resource,category,source_path:item.zipPath,bedrock_texture:bedrockTexture,atlas_key:atlasKey,width:item.width,height:item.height,alpha:item.alphaChecked?item.alpha:null,dimension_status:item.dimensionStatus||null,animation:animationStatus,referenced_by:[...new Set(item.sources)]});
   }
  }
  if(!report.length)throw new Error('No supported texture paths could be packaged.');
