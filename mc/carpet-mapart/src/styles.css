@@ -95,7 +95,10 @@ h1 { margin: 9px 0 7px; font-size: clamp(28px, 4vw, 38px); line-height: 1.1; let
 .text-input { margin-top: 0; }
 .primary { width: 100%; height: 40px; margin-top: 14px; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; color: #211b27; background: #d3b6ed; border: 1px solid #d3b6ed; border-radius: 2px; font-size: 12px; font-weight: 700; }
 .primary:hover:not(:disabled) { background: #e0cbed; border-color: #e0cbed; }
-.primary:disabled { opacity: .4; cursor: not-allowed; }
+.primary:disabled, .secondary-export:disabled { opacity: .4; cursor: not-allowed; }
+.secondary-export { width: 100%; min-height: 38px; margin-top: 8px; padding: 0 11px; display: flex; align-items: center; justify-content: space-between; color: #d9c9e6; background: #19171a; border: 1px solid #49434d; border-radius: 2px; font-size: 11px; font-weight: 600; }
+.secondary-export:hover:not(:disabled) { border-color: #b69acb; background: #211e24; }
+.export-hint { margin-top: 7px; }
 .privacy { line-height: 1.5; margin: 11px 0 0; }
 .error { color: #ff9aab; font-size: 11px; }
 .preview-panel { min-width: 0; }
