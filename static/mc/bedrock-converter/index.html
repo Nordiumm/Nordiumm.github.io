@@ -29,12 +29,14 @@
 <label class="field">First destination codepoint
 <input id="start-codepoint" value="F0000" spellcheck="false" autocomplete="off">
 <small>Hexadecimal, without U+. Defaults to the Supplementary Private Use Area-A.</small></label>
+<label class="field">Remap scope
+<select id="scope"><option value="pua">Private-use characters only</option><option value="all">All detected bitmap glyphs</option></select><small>Private-use ranges include E000–F8FF, F0000–FFFFD and 100000–10FFFD.</small></label>
 <label class="field">Remapping order
 <select id="order"><option value="scan">Resource-pack scan order</option><option value="sorted">Sort by original codepoint</option></select><small>New codepoints are assigned sequentially.</small></label>
 </div>
 <div class="actions"><button class="button" id="remap">Build remapping plan</button><button class="button secondary" id="reset">Reset</button></div>
 <div id="mapping-output" hidden>
-<div class="section-head"><h2>Glyph mapping preview</h2><button class="button secondary small-button" id="download-map">Export mapping JSON</button></div>
+<div class="section-head"><h2>Glyph mapping preview</h2><div class="actions"><button class="button secondary small-button" id="download-java">Download remapped Java pack</button><button class="button secondary small-button" id="download-map">Export mapping JSON</button></div></div>
 <div class="table-wrap"><table><thead><tr><th>Font</th><th>Original</th><th>New codepoint</th><th>Bitmap cell</th></tr></thead><tbody id="mapping-rows"></tbody></table></div>
 <p class="note" id="mapping-note"></p>
 </div>
@@ -49,37 +51,33 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 const fileInput=document.getElementById('pack-file'),drop=document.getElementById('drop-zone'),statusEl=document.getElementById('status'),results=document.getElementById('results');
-let sourcePack=null, glyphs=[], mapping=[];
+let sourcePack=null, glyphs=[], mapping=[], sourceFile=null;
 const setStatus=(message,type='')=>{statusEl.className='status '+type;statusEl.textContent=message};
 function hex(cp){return cp.toString(16).toUpperCase().padStart(cp<=0xFFFF?4:5,'0')}
+function isPrivateUse(cp){return cp>=0xE000&&cp<=0xF8FF||cp>=0xF0000&&cp<=0xFFFFD||cp>=0x100000&&cp<=0x10FFFD}
 function parseGlyphs(path,data){
  const found=[];
  for(const provider of (data.providers||[])){
   if(provider.type!=='bitmap'||!Array.isArray(provider.chars))continue;
-  const rows=provider.chars;
-  const width=Math.max(0,...rows.map(row=>Array.from(row).length));
-  const height=rows.length;
-  const chars=rows.map(row=>Array.from(row));
-  let cp=provider.ascii?32:(provider.start||0);
-  for(let y=0;y<height;y++)for(let x=0;x<chars[y].length;x++){
-   const char=chars[y][x];
-   if(char===' '||char==='\u0000') { if(!provider.ascii)cp++; continue; }
-   const codepoint=provider.ascii?char.codePointAt(0):cp;
+  const rows=provider.chars.map(row=>Array.from(row));
+  const width=Math.max(0,...rows.map(row=>row.length)),height=rows.length;
+  for(let y=0;y<height;y++)for(let x=0;x<rows[y].length;x++){
+   const char=rows[y][x],codepoint=char.codePointAt(0);
+   if(char===' '||char==='\u0000')continue;
    found.push({font:path,codepoint,cell:x+','+y,provider:provider.file||'',width,height});
-   if(!provider.ascii)cp++;
   }
  }
  return found;
 }
-async function loadPack(file){
+async function loadPack(file){async function loadPack(file){
  if(!file)return;
  if(!window.JSZip){setStatus('ZIP reader failed to load. Check your connection and try again.','error');return}
  if(!file.name.toLowerCase().endsWith('.zip')){setStatus('Please choose a Java resource pack ZIP file.','error');return}
  setStatus('Reading resource pack…');
  try{
-  sourcePack=await JSZip.loadAsync(file);
+  sourceFile=file;sourcePack=await JSZip.loadAsync(file);
   glyphs=[];
-  const fontFiles=Object.keys(sourcePack.files).filter(p=>/^assets\/[^/]+\/font\/[^/]+\.json$/i.test(p)&&!sourcePack.files[p].dir);
+  const fontFiles=Object.keys(sourcePack.files).filter(p=>/^assets\/[^/]+\/font\/.+\.json$/i.test(p)&&!sourcePack.files[p].dir);
   for(const path of fontFiles){
    try{const json=JSON.parse(await sourcePack.file(path).async('string'));glyphs.push(...parseGlyphs(path,json))}
    catch(e){console.warn('Could not parse font file',path,e)}
@@ -101,9 +99,11 @@ document.getElementById('remap').addEventListener('click',()=>{
  if(!sourcePack||!glyphs.length){setStatus('Load a pack containing Java bitmap font providers first.','error');return}
  const raw=document.getElementById('start-codepoint').value.trim().replace(/^U\+/i,'');
  if(!/^[0-9a-f]{4,6}$/i.test(raw)){setStatus('Enter a valid hexadecimal codepoint, such as F0000.','error');return}
- const start=parseInt(raw,16),max=0x10FFFF;
- if(start>max||start+glyphs.length-1>max||start>=0xD800&&start<=0xDFFF){setStatus('That range is invalid or too small for all detected glyphs.','error');return}
- const ordered=[...glyphs];
+ const start=parseInt(raw,16),scope=document.getElementById('scope').value;
+ const ordered=glyphs.filter(g=>scope==='all'||isPrivateUse(g.codepoint));
+ if(!ordered.length){setStatus('No glyphs matched the selected remapping scope.','error');return}
+ const end=start+ordered.length-1,ranges=[[0xE000,0xF8FF],[0xF0000,0xFFFFD],[0x100000,0x10FFFD]];
+ if(!ranges.some(([a,b])=>start>=a&&end<=b)){setStatus('Choose a destination range fully inside one Unicode Private Use Area block, with enough room for every selected glyph.','error');return}
  if(document.getElementById('order').value==='sorted')ordered.sort((a,b)=>a.codepoint-b.codepoint||a.font.localeCompare(b.font));
  mapping=ordered.map((g,i)=>({...g,newCodepoint:start+i}));
  const body=document.getElementById('mapping-rows');body.replaceChildren();
@@ -114,13 +114,37 @@ document.getElementById('remap').addEventListener('click',()=>{
   }body.appendChild(tr)
  }
  document.getElementById('mapping-output').hidden=false;
- document.getElementById('mapping-note').textContent='Showing '+Math.min(mapping.length,250)+' of '+mapping.length+' mappings. The selected range is a proposed destination only; verify it against the exact Bedrock client and Geyser setup before using it.';
+ document.getElementById('mapping-note').textContent='Showing '+Math.min(mapping.length,250)+' of '+mapping.length+' mappings. The Java export rewrites matching bitmap-font character entries and includes the mapping manifest. Server-side text/config references must also be updated using this manifest.';
 });
-document.getElementById('download-map').addEventListener('click',()=>{
+document.getElementById('download-java').addEventListener('click',async()=>{
+ if(!sourceFile||!mapping.length){setStatus('Build a remapping plan first.','error');return}
+ try{
+  setStatus('Building remapped Java resource pack…');
+  const zip=await JSZip.loadAsync(await sourceFile.arrayBuffer()),byFont=new Map();
+  for(const item of mapping){if(!byFont.has(item.font))byFont.set(item.font,new Map());byFont.get(item.font).set(item.codepoint,item.newCodepoint)}
+  for(const [path,changes] of byFont){
+   const entry=zip.file(path);if(!entry)continue;
+   const json=JSON.parse(await entry.async('string'));
+   for(const provider of (json.providers||[])){
+    if(provider.type!=='bitmap'||!Array.isArray(provider.chars))continue;
+    provider.chars=provider.chars.map(row=>Array.from(row,char=>{
+     const target=changes.get(char.codePointAt(0));return target===undefined?char:String.fromCodePoint(target);
+    }).join(''));
+   }
+   zip.file(path,JSON.stringify(json,null,2));
+  }
+  const manifest={format:'nordiumm-java-glyph-remap-v1',sourcePack:sourceFile.name,scope:document.getElementById('scope').value,mappings:mapping.map(({font,codepoint,newCodepoint,cell,provider})=>({font,source:'U+'+hex(codepoint),target:'U+'+hex(newCodepoint),cell,texture:provider}))};
+  zip.file('glyph-remapping-plan.json',JSON.stringify(manifest,null,2));
+  const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}});
+  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=sourceFile.name.replace(/\.zip$/i,'')+'-remapped-java.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  setStatus('Remapped Java pack exported. Update server/plugin text references using glyph-remapping-plan.json.','good');
+ }catch(e){setStatus('Could not generate the remapped Java pack: '+e.message,'error')}
+});
+document.getElementById('download-map').addEventListener('click',()=>{document.getElementById('download-map').addEventListener('click',()=>{
  const payload={format:'nordiumm-glyph-remapping-v1',note:'Planning manifest only; not a Geyser custom-mappings file or a Bedrock font.',mappings:mapping.map(({font,codepoint,newCodepoint,cell,provider})=>({font,source:'U+'+hex(codepoint),target:'U+'+hex(newCodepoint),cell,texture:provider}))};
  const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
  a.href=url;a.download='glyph-remapping-plan.json';a.click();URL.revokeObjectURL(url);
 });
-document.getElementById('reset').addEventListener('click',()=>{sourcePack=null;glyphs=[];mapping=[];fileInput.value='';results.hidden=true;setStatus('No resource pack loaded.')});
+document.getElementById('reset').addEventListener('click',()=>{sourcePack=null;sourceFile=null;glyphs=[];mapping=[];fileInput.value='';results.hidden=true;setStatus('No resource pack loaded.')});
 </script>
 </body></html>
