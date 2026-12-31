@@ -31,7 +31,7 @@
 <div class="stat"><strong id="texture-found">0</strong><span>Textures found</span></div>
 <div class="stat"><strong id="texture-missing">0</strong><span>Missing or unreadable</span></div>
 </div>
-<div class="table-wrap"><table><thead><tr><th>Texture resource</th><th>Image size</th><th>Glyph grid</th><th>File status</th></tr></thead><tbody id="texture-rows"></tbody></table></div>
+<div class="table-wrap"><table><thead><tr><th>Texture resource</th><th>Image size</th><th>Referenced by</th><th>Grid</th><th>File status</th></tr></thead><tbody id="texture-rows"></tbody></table></div>
 <p class="note" id="texture-note"></p>
 </div>
 <div class="section-head"><h2>Unicode remapping</h2></div>
@@ -85,14 +85,16 @@ function textureZipPath(resource){
  let path=parts.length>1?parts.slice(1).join(':'):parts[0];
  path=path.replace(/^\/+/, '');
  if(path.startsWith('textures/'))path=path.slice('textures/'.length);
+ if(!/\.png$/i.test(path))path+='.png';
  return 'assets/'+namespace+'/textures/'+path;
 }
 async function analyzeTextures(){
  const grouped=new Map();
  for(const item of textureProviders){
   const key=item.resource;
-  if(!grouped.has(key))grouped.set(key,{resource:key,zipPath:textureZipPath(key),providers:[]});
+  if(!grouped.has(key))grouped.set(key,{resource:key,zipPath:textureZipPath(key),providers:[],sources:[]});
   grouped.get(key).providers.push(item);
+  grouped.get(key).sources.push(item.source);
  }
  textureAnalysis=[];
  for(const item of grouped.values()){
@@ -115,13 +117,14 @@ async function analyzeTextures(){
  const body=document.getElementById('texture-rows');body.replaceChildren();
  for(const item of textureAnalysis){
   const tr=document.createElement('tr');
-  const grid=[...new Set(item.providers.map(p=>p.gridWidth+' × '+p.gridHeight))].join(', ');
-  const values=[item.resource,item.readable?item.width+' × '+item.height+' px':'—',grid,item.readable?(item.divisible?'Readable':'Grid does not divide evenly'):item.exists?'Unreadable image':'File not found'];
+  const grid=[...new Set(item.providers.map(p=>p.gridWidth+' × '+p.gridHeight))].join(', ')||'—';
+  const sources=[...new Set(item.sources)].join(', ');
+  const values=[item.resource,item.readable?item.width+' × '+item.height+' px':'—',sources,grid,item.readable?(item.divisible?'Readable':'Grid does not divide evenly'):item.exists?'Unreadable image':'File not found'];
   for(const value of values){const td=document.createElement('td');td.textContent=value;tr.appendChild(td)}
   body.appendChild(tr);
  }
  document.getElementById('texture-output').hidden=false;
- document.getElementById('texture-note').textContent='Texture paths are resolved using Java resource-pack conventions. Grid values are the character-grid columns × rows from the font JSON; this checks dimensions but does not yet convert the image into a Bedrock font.';
+ document.getElementById('texture-note').textContent='Scans both bitmap font providers and Java item model texture references. Model textures are resolved through their namespace and textures/ folder; model textures do not have a bitmap glyph grid. This is asset discovery only, not Bedrock conversion.';
 }
 async function loadPack(file){
  if(!file)return;
@@ -133,8 +136,23 @@ async function loadPack(file){
   glyphs=[];textureProviders=[];textureAnalysis=[];mapping=[];
   const fontFiles=Object.keys(sourcePack.files).filter(p=>/^assets\/[^/]+\/font\/.+\.json$/i.test(p)&&!sourcePack.files[p].dir);
   for(const path of fontFiles){
-   try{const json=JSON.parse(await sourcePack.file(path).async('string'));glyphs.push(...parseGlyphs(path,json))}
-   catch(e){console.warn('Could not parse font file',path,e)}
+   try{
+    const json=JSON.parse(await sourcePack.file(path).async('string'));
+    glyphs.push(...parseGlyphs(path,json));
+    for(const provider of (json.providers||[])){
+     if(provider.type==='bitmap'&&provider.file)textureProviders.push({resource:provider.file,source:'Font: '+path,gridWidth:Math.max(0,...(provider.chars||[]).map(row=>Array.from(row).length)),gridHeight:(provider.chars||[]).length});
+    }
+   }catch(e){console.warn('Could not parse font file',path,e)}
+  }
+  const modelFiles=Object.keys(sourcePack.files).filter(p=>/^assets\/[^/]+\/models\/.+\.json$/i.test(p)&&!sourcePack.files[p].dir);
+  for(const path of modelFiles){
+   try{
+    const json=JSON.parse(await sourcePack.file(path).async('string'));
+    for(const [slot,resource] of Object.entries(json.textures||{})){
+     if(typeof resource!=='string'||resource.startsWith('#'))continue;
+     textureProviders.push({resource,source:'Model: '+path+' ('+slot+')',gridWidth:0,gridHeight:0});
+    }
+   }catch(e){console.warn('Could not parse item model',path,e)}
   }
   await analyzeTextures();
   const seen=new Set(),dupes=new Set();
@@ -143,7 +161,7 @@ async function loadPack(file){
   document.getElementById('glyph-count').textContent=glyphs.length;
   document.getElementById('duplicate-count').textContent=dupes.size;
   results.hidden=false;document.getElementById('mapping-output').hidden=true;
-  setStatus('Loaded '+file.name+'. Found '+fontFiles.length+' font JSON file(s) and '+glyphs.length+' bitmap glyph cell(s).','good');
+  setStatus('Loaded '+file.name+'. Found '+fontFiles.length+' font JSON file(s), '+modelFiles.length+' model JSON file(s), '+glyphs.length+' bitmap glyph cell(s), and '+textureAnalysis.length+' referenced texture(s).','good');
  }catch(e){sourcePack=null;setStatus('Could not read this ZIP file: '+e.message,'error')}
 }
 fileInput.addEventListener('change',e=>loadPack(e.target.files[0]));
@@ -159,7 +177,7 @@ document.getElementById('download-textures').addEventListener('click',async()=>{
    if(!item.readable)continue;
    const entry=sourcePack.file(item.zipPath);if(!entry)continue;
    out.file(item.zipPath,await entry.async('uint8array'));
-   manifest.push({resource:item.resource,path:item.zipPath,width:item.width,height:item.height,providers:item.providers.map(p=>({font:p.font,gridWidth:p.gridWidth,gridHeight:p.gridHeight}))});
+   manifest.push({resource:item.resource,path:item.zipPath,width:item.width,height:item.height,providers:item.providers.map(p=>({font:p.font||null,source:p.source,gridWidth:p.gridWidth,gridHeight:p.gridHeight}))});
   }
   if(!manifest.length){setStatus('No readable referenced textures were found to export.','error');return}
   out.file('font-texture-analysis.json',JSON.stringify({format:'nordiumm-font-texture-bundle-v1',sourcePack:sourceFile.name,textures:manifest},null,2));
