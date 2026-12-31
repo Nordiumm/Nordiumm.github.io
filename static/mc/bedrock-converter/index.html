@@ -83,7 +83,7 @@ function textureZipPath(resource){
  const parts=String(resource).split(':');
  const namespace=parts.length>1?parts[0]:'minecraft';
  let path=parts.length>1?parts.slice(1).join(':'):parts[0];
- path=path.replace(/^\\/+/, '');
+ path=path.replace(/^\/+/, '');
  if(path.startsWith('textures/'))path=path.slice('textures/'.length);
  return 'assets/'+namespace+'/textures/'+path;
 }
@@ -136,7 +136,8 @@ async function loadPack(file){
    try{const json=JSON.parse(await sourcePack.file(path).async('string'));glyphs.push(...parseGlyphs(path,json))}
    catch(e){console.warn('Could not parse font file',path,e)}
   }
-  await analyzeTextures();\n  const seen=new Set(),dupes=new Set();
+  await analyzeTextures();
+  const seen=new Set(),dupes=new Set();
   for(const g of glyphs){if(seen.has(g.codepoint))dupes.add(g.codepoint);seen.add(g.codepoint)}
   document.getElementById('font-count').textContent=fontFiles.length;
   document.getElementById('glyph-count').textContent=glyphs.length;
