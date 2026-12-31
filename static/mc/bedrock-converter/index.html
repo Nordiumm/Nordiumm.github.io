@@ -131,6 +131,8 @@ async function analyzeTextures(){
     const blob=await entry.async('blob');
     const bitmap=await createImageBitmap(blob);
     result.width=bitmap.width;result.height=bitmap.height;result.readable=true;
+    const powerOfTwo=n=>n>0&&(n&(n-1))===0;
+    result.dimensionStatus=bitmap.width>4096||bitmap.height>4096?'Large texture — review':powerOfTwo(bitmap.width)&&powerOfTwo(bitmap.height)?'Power-of-two':'Non-power-of-two — review';
     try{const canvas=document.createElement('canvas');canvas.width=bitmap.width;canvas.height=bitmap.height;const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(bitmap,0,0);const pixels=ctx.getImageData(0,0,bitmap.width,bitmap.height).data;for(let a=3;a<pixels.length;a+=4){if(pixels[a]<255){result.alpha=true;break}}result.alphaChecked=true}catch(alphaError){result.alphaError=alphaError.message}
     bitmap.close();
     const fontGrids=item.providers.filter(p=>p.gridWidth>0&&p.gridHeight>0);
@@ -142,11 +144,11 @@ async function analyzeTextures(){
    try{
     const meta=JSON.parse(await metaEntry.async('string')),animation=meta.animation;
     if(animation){
-     const frameHeight=result.width||16,frameCount=result.height?Math.floor(result.height/frameHeight):0;
+     const frameWidth=animation.width||result.width||16,frameHeight=animation.height||frameWidth,frameCount=result.height&&frameHeight?Math.floor(result.height/frameHeight):0;
      const frames=Array.isArray(animation.frames)?animation.frames.length:frameCount;
-     const validLayout=!!(result.width&&result.height&&result.height%frameHeight===0&&frameCount>0);
+     const validLayout=!!(result.width&&result.height&&result.width%frameWidth===0&&result.height%frameHeight===0&&frameCount>0);
      const simpleFrames=!Array.isArray(animation.frames)||animation.frames.every(frame=>Number.isInteger(frame)||(frame&&Number.isInteger(frame.index)&&(!frame.time||Number.isInteger(frame.time))));
-     result.animation={metadata:mcmetaPath,frameHeight,availableFrames:frameCount,declaredFrames:frames,frametime:animation.frametime||1,interpolate:!!animation.interpolate,validLayout,simpleFrames,compatibility:validLayout&&simpleFrames&&!animation.interpolate?'Potential flipbook conversion':'Manual animation review'};
+     result.animation={metadata:mcmetaPath,frameWidth,frameHeight,availableFrames:frameCount,declaredFrames:frames,frametime:animation.frametime||1,interpolate:!!animation.interpolate,validLayout,simpleFrames,compatibility:validLayout&&simpleFrames&&!animation.interpolate?'Potential flipbook conversion':'Manual animation review'};
      animationAnalysis.push({resource:item.resource,...result.animation});
     }
    }catch(e){result.animation={metadata:mcmetaPath,error:e.message,compatibility:'Invalid .mcmeta'};animationAnalysis.push({resource:item.resource,...result.animation})}
@@ -168,7 +170,7 @@ async function analyzeTextures(){
   const tr=document.createElement('tr');
   const grid=[...new Set(item.providers.map(p=>p.gridWidth+' × '+p.gridHeight))].join(', ')||'—';
   const sources=[...new Set(item.sources)].join(', ');
-  const values=[item.resource,item.categories.join(', '),item.readable?item.width+' × '+item.height+' px':'—',item.format.toUpperCase()+(item.alphaChecked?(item.alpha?' / alpha':' / opaque'):' / alpha n/a'),item.animation?item.animation.compatibility:'Static',sources,grid,item.readable?(item.divisible?'Readable':'Grid does not divide evenly'):item.exists?'Unreadable image':'File not found'];
+  const values=[item.resource,item.categories.join(', '),item.readable?item.width+' × '+item.height+' px':'—',item.format.toUpperCase()+(item.alphaChecked?(item.alpha?' / alpha':' / opaque'):' / alpha n/a')+' / '+(item.dimensionStatus||'dimensions n/a'),item.animation?item.animation.compatibility:'Static',sources,grid,item.readable?(item.divisible?'Readable':'Grid does not divide evenly'):item.exists?'Unreadable image':'File not found'];
   for(const value of values){const td=document.createElement('td');td.textContent=value;tr.appendChild(td)}
   body.appendChild(tr);
  }
@@ -249,8 +251,9 @@ async function analyzeModels(paths){
     current=next;
    }
    if(typeof current==='string'&&!current.startsWith('#'))resolved=true;
-   if(!resolved)findings.push('Texture variable '+slot+' ('+value+') could not be resolved in this model.');
+   if(!resolved){findings.push('Texture variable '+slot+' ('+value+') could not be resolved in this model.');missingAssets.push({asset:path+'#'+slot,kind:'Texture reference',referenced_by:[path],details:'Unresolved model texture variable '+value+'.'})}
   }
+  if(parentState==='Missing custom parent')missingAssets.push({asset:modelParentPath(nextParent,namespace),kind:'Model parent',referenced_by:[path],details:'Model inherits from a custom parent that is missing from this pack.'});
   const simple=!elements&&!overrides&&!unknown.length&&!json.loader&&(parentState==='Known vanilla parent'||parentState==='No parent'||parentState==='Pack parent');
   const status=['Missing custom parent','Parent cycle','Parent depth limit'].includes(parentState)?'Parent issue':simple?'Simple candidate':'Manual review';
   modelAnalysis.push({path,parent:parent||'—',parentState,parentChain:inheritance.map(entry=>entry.path),elements,faces,overrides,status,level:status==='Simple candidate'?'good':status==='Parent issue'?'bad':'warn',findings:findings.length?findings:['No obvious structural blockers detected.'],textures:refs});
@@ -325,6 +328,9 @@ async function loadPack(file){
   }
   await analyzeTextures();
   await analyzeModels(modelFiles);
+  const missingBody=document.getElementById('missing-rows');missingBody.replaceChildren();
+  for(const item of missingAssets){const tr=document.createElement('tr');for(const value of [item.asset,item.kind,item.referenced_by.join(', '),item.details]){const td=document.createElement('td');td.textContent=value;tr.appendChild(td)}missingBody.appendChild(tr)}
+  document.getElementById('missing-note').textContent=missingAssets.length+' asset issue(s) found across textures, blockstates and model references.';
   const seen=new Set(),dupes=new Set();
   for(const g of glyphs){if(seen.has(g.codepoint))dupes.add(g.codepoint);seen.add(g.codepoint)}
   document.getElementById('font-count').textContent=fontFiles.length;
@@ -386,7 +392,7 @@ document.getElementById('download-bedrock').addEventListener('click',async()=>{
     out.file(destination,bytes);
     if(category==='Block')terrainTextureData[atlasKey]={textures:bedrockTexture};
     else itemTextureData[atlasKey]={textures:[bedrockTexture]};
-    report.push({java_resource:item.resource,category,source_path:item.zipPath,bedrock_texture:bedrockTexture,atlas_key:atlasKey,width:item.width,height:item.height,alpha:item.alphaChecked?item.alpha:null,animation:item.animation?.compatibility||'Static',referenced_by:[...new Set(item.sources)]});
+    report.push({java_resource:item.resource,category,source_path:item.zipPath,bedrock_texture:bedrockTexture,atlas_key:atlasKey,width:item.width,height:item.height,alpha:item.alphaChecked?item.alpha:null,dimension_status:item.dimensionStatus||null,animation:item.animation?.compatibility||'Static',referenced_by:[...new Set(item.sources)]});
    }
   }
   if(!report.length){setStatus('No supported texture paths could be packaged.','error');return}
@@ -498,7 +504,7 @@ document.getElementById('download-all').addEventListener('click',async()=>{
   bundle.file('Glyph-Mappings.json',JSON.stringify(glyphManifest,null,2));
   bundle.file('Icon-Chat-Codes.txt',iconChatCodesText());
   bundle.file('Geyser-Mappings-Template.json',JSON.stringify({format_version:2,items:{},note:'Template only. Add valid Geyser custom item mappings for your server; this file is not ready-to-use mapping.'},null,2));
-  bundle.file('Texture-Analysis.json',JSON.stringify({source_pack:sourceFile.name,textures:textureAnalysis.map(item=>({resource:item.resource,path:item.zipPath,categories:item.categories,found:item.exists,readable:item.readable,format:item.format,width:item.width,height:item.height,alpha:item.alphaChecked?item.alpha:null,grid_divisible:item.divisible,animation:item.animation,referenced_by:item.sources}))},null,2));
+  bundle.file('Texture-Analysis.json',JSON.stringify({source_pack:sourceFile.name,textures:textureAnalysis.map(item=>({resource:item.resource,path:item.zipPath,categories:item.categories,found:item.exists,readable:item.readable,format:item.format,width:item.width,height:item.height,alpha:item.alphaChecked?item.alpha:null,dimension_status:item.dimensionStatus||null,grid_divisible:item.divisible,animation:item.animation,referenced_by:item.sources}))},null,2));
   bundle.file('Animation-Analysis.json',JSON.stringify({source_pack:sourceFile.name,animations:animationAnalysis},null,2));
   bundle.file('Missing-Assets.json',JSON.stringify({source_pack:sourceFile.name,missing_assets:missingAssets},null,2));
   bundle.file('Model-Compatibility-Report.json',JSON.stringify(modelReportPayload(),null,2));
