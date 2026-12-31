@@ -185,20 +185,14 @@ export default function App() {
 
   return (
     <main className="shell">
-      <header className="topbar">
-        <a className="brand" href="https://github.com/Nordiumm">NORDIUMM<span>/</span>TOOLS</a>
-        <span className="top-note">MINECRAFT UTILITIES</span>
-      </header>
-
       <section className="intro">
-        <div className="eyebrow">MINECRAFT · MAP ART</div>
         <h1>Carpet Mapart</h1>
-        <p>Convert an image into a carpet layout and export it as a Litematica schematic.</p>
+        <p>Turn an image into a Minecraft carpet layout. Preview the result, check the materials, and export a Litematica schematic.</p>
       </section>
 
       <section className="workspace">
         <aside className="panel controls">
-          <div className="panel-heading"><span>01</span><h2>Image</h2></div>
+          <div className="panel-heading"><h2>Image</h2></div>
           <button className="upload" onClick={() => inputRef.current?.click()}>
             <span className="upload-symbol">↑</span>
             <strong>{project ? "Choose another image" : "Choose an image"}</strong>
@@ -206,7 +200,7 @@ export default function App() {
           </button>
           <input ref={inputRef} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={loadImage} />
 
-          <div className="panel-heading settings-heading"><span>02</span><h2>Map size</h2></div>
+          <div className="panel-heading settings-heading"><h2>Map size</h2></div>
           <div className="dimension-grid map-size-inputs">
             <label><span>Wide</span><span className="number-control"><input aria-label="Maps wide" type="number" min="1" max="9999" value={mapsWideInput} onChange={e => { const value = e.target.value; if (/^\d{0,4}$/.test(value)) setMapsWideInput(value); }} onKeyDown={e => applyMapSizeOnEnter(e, "wide")} /><span className="number-arrows"><button type="button" aria-label="Increase map width" onClick={() => stepMapSize("wide", 1)}><span className="arrow-shape arrow-up" /></button><button type="button" aria-label="Decrease map width" onClick={() => stepMapSize("wide", -1)}><span className="arrow-shape arrow-down" /></button></span></span></label>
             <span className="dimension-separator">×</span>
@@ -214,7 +208,7 @@ export default function App() {
           </div>
           <p className="hint">{totalMaps} {totalMaps === 1 ? "map" : "maps"} total · {width} × {height} carpet blocks. Each map covers 128 × 128 blocks.</p>
 
-          <div className="panel-heading settings-heading"><span>03</span><h2>Color mode</h2></div>
+          <div className="panel-heading settings-heading"><h2>Color mode</h2></div>
           <label className="field-label">Conversion
             <select className="text-input" value={mode} onChange={e => changeMode(e.target.value as "monochrome" | "full-color")}>
               <option value="monochrome">Black &amp; white only</option>
@@ -223,7 +217,7 @@ export default function App() {
           </label>
           <p className="hint">{mode === "monochrome" ? "Every pixel becomes either white or black. Anti-aliased grey edges are thresholded, never converted to other carpet colors." : "Each pixel is matched to the nearest available carpet color."}</p>
 
-          <div className="panel-heading settings-heading"><span>04</span><h2>Export</h2></div>
+          <div className="panel-heading settings-heading"><h2>Export</h2></div>
           <label className="field-label">Schematic name
             <input className="text-input" value={projectName} maxLength={64} onChange={e => setProjectName(e.target.value)} />
           </label>
@@ -241,7 +235,7 @@ export default function App() {
 
         <section className="panel preview-panel">
           <div className="preview-head">
-            <div className="panel-heading"><span>05</span><h2>Preview</h2></div>
+            <div className="panel-heading"><h2>Preview</h2></div>
             {project && <span className="dimensions">{project.width} × {project.height} BLOCKS</span>}
           </div>
           <div className="preview-stage">
@@ -288,10 +282,6 @@ export default function App() {
         </section>
       </section>
 
-      <footer>
-        <span>Built by Nordiumm</span>
-        <span>EARLY BUILD · 0.1.0</span>
-      </footer>
     </main>
   );
 }
