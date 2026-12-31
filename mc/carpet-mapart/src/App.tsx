@@ -35,11 +35,7 @@ export default function App() {
     const totalCarpets = counts.reduce((total, color) => total + color.count, 0);
     // Each colour is a separate item, so partial stacks of different colours cannot combine.
     const inventoryStacks = counts.reduce((total, color) => total + Math.ceil(color.count / 64), 0);
-    return {
-      totalCarpets,
-      inventoryStacks,
-      shulkerBoxes: Math.ceil(inventoryStacks / 27)
-    };
+    return { totalCarpets, inventoryStacks };
   }, [counts]);
 
   async function copyMaterialList() {
@@ -48,7 +44,6 @@ export default function App() {
       "Carpet material list",
       `Total: ${materialTotals.totalCarpets.toLocaleString("en-US")} carpets`,
       `Inventory: ${materialTotals.inventoryStacks} stacks`,
-      `Shulker boxes: ${materialTotals.shulkerBoxes}`,
       "",
       ...counts.map(color => {
         const stacks = Math.floor(color.count / 64);
@@ -325,9 +320,7 @@ export default function App() {
               <div className="material-summary">
                 <div><span>Total carpets</span><strong>{materialTotals.totalCarpets.toLocaleString("en-US")}</strong></div>
                 <div><span>Inventory stacks</span><strong>{materialTotals.inventoryStacks.toLocaleString("en-US")}</strong></div>
-                <div><span>Shulker boxes</span><strong>{materialTotals.shulkerBoxes.toLocaleString("en-US")}</strong></div>
               </div>
-              <p className="material-note">Shulker estimate assumes 27 slots per box and 64 carpets per stack. Different colours use separate slots.</p>
               <div className="material-list">
                 {counts.map(color => {
                   const stacks = Math.floor(color.count / 64);
