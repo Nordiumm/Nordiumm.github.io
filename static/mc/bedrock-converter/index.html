@@ -51,9 +51,16 @@
 <div class="stat"><strong id="texture-count">0</strong><span>Referenced textures</span></div>
 <div class="stat"><strong id="texture-found">0</strong><span>Textures found</span></div>
 <div class="stat"><strong id="texture-missing">0</strong><span>Missing or unreadable</span></div>
+<div class="stat"><strong id="block-texture-count">0</strong><span>Block textures</span></div>
+<div class="stat"><strong id="item-texture-count">0</strong><span>Item textures</span></div>
+<div class="stat"><strong id="animated-texture-count">0</strong><span>Animated textures</span></div>
 </div>
-<div class="table-wrap"><table><thead><tr><th>Texture resource</th><th>Image size</th><th>Referenced by</th><th>Grid</th><th>File status</th></tr></thead><tbody id="texture-rows"></tbody></table></div>
-<p class="note" id="texture-note"></p><p class="note">Bedrock export packages readable PNGs into a Bedrock resource pack, creates a manifest and registers texture atlas entries. It does not convert Java item geometry or bitmap-font rendering yet.</p>
+<div class="table-wrap"><table><thead><tr><th>Texture resource</th><th>Type</th><th>Image size</th><th>Format / alpha</th><th>Animation</th><th>Referenced by</th><th>Grid</th><th>File status</th></tr></thead><tbody id="texture-rows"></tbody></table></div>
+<p class="note" id="texture-note"></p>
+<div class="section-head"><h2>Missing asset report</h2><div class="actions"><button class="button secondary small-button" id="download-missing-report">Export missing asset report</button></div></div>
+<div class="table-wrap"><table><thead><tr><th>Missing asset</th><th>Kind</th><th>Referenced by</th><th>Details</th></tr></thead><tbody id="missing-rows"></tbody></table></div>
+<p class="note" id="missing-note"></p>
+<p class="note">Bedrock export packages supported readable PNGs. Animated texture metadata is inspected and reported; it is not yet converted into Bedrock flipbook animation definitions.</p>
 <div id="model-output" hidden>
  <div class="section-head"><h2>Model compatibility</h2><div class="actions"><button class="button secondary small-button" id="download-model-report">Export model report</button></div></div>
  <div class="stat-grid">
@@ -78,7 +85,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 const fileInput=document.getElementById('pack-file'),drop=document.getElementById('drop-zone'),statusEl=document.getElementById('status'),results=document.getElementById('results');
-let sourcePack=null, glyphs=[], mapping=[], sourceFile=null, textureProviders=[], textureAnalysis=[], modelAnalysis=[];
+let sourcePack=null, glyphs=[], mapping=[], sourceFile=null, textureProviders=[], textureAnalysis=[], modelAnalysis=[], missingAssets=[], animationAnalysis=[];
 const setStatus=(message,type='')=>{statusEl.className='status '+type;statusEl.textContent=message};
 function hex(cp){return cp.toString(16).toUpperCase().padStart(cp<=0xFFFF?4:5,'0')}
 function isPrivateUse(cp){return cp>=0xE000&&cp<=0xF8FF||cp>=0xF0000&&cp<=0xFFFFD||cp>=0x100000&&cp<=0x10FFFD}
@@ -102,7 +109,7 @@ function textureZipPath(resource){
  let path=parts.length>1?parts.slice(1).join(':'):parts[0];
  path=path.replace(/^\/+/, '');
  if(path.startsWith('textures/'))path=path.slice('textures/'.length);
- if(!/\.png$/i.test(path))path+='.png';
+ if(!/\.[a-z0-9]+$/i.test(path))path+='.png';
  return 'assets/'+namespace+'/textures/'+path;
 }
 async function analyzeTextures(){
@@ -113,36 +120,62 @@ async function analyzeTextures(){
   grouped.get(key).providers.push(item);
   grouped.get(key).sources.push(item.source);
  }
- textureAnalysis=[];
+ textureAnalysis=[];animationAnalysis=[];
  for(const item of grouped.values()){
   const entry=sourcePack.file(item.zipPath);
-  const result={...item,exists:!!entry,width:null,height:null,readable:false,divisible:true};
+  const format=(item.zipPath.split('.').pop()||'').toLowerCase();
+  const result={...item,categories:[...item.categories],format,exists:!!entry,width:null,height:null,readable:false,divisible:true,alpha:false,alphaChecked:false,animation:null,bedrockFormatSupported:format==='png'};
   if(entry){
    try{
     const blob=await entry.async('blob');
     const bitmap=await createImageBitmap(blob);
-    result.width=bitmap.width;result.height=bitmap.height;result.readable=true;bitmap.close();
+    result.width=bitmap.width;result.height=bitmap.height;result.readable=true;
+    try{const canvas=document.createElement('canvas');canvas.width=bitmap.width;canvas.height=bitmap.height;const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(bitmap,0,0);const pixels=ctx.getImageData(0,0,bitmap.width,bitmap.height).data;for(let a=3;a<pixels.length;a+=4){if(pixels[a]<255){result.alpha=true;break}}result.alphaChecked=true}catch(alphaError){result.alphaError=alphaError.message}
+    bitmap.close();
     const fontGrids=item.providers.filter(p=>p.gridWidth>0&&p.gridHeight>0);
     result.divisible=fontGrids.length===0||fontGrids.every(p=>result.width%p.gridWidth===0&&result.height%p.gridHeight===0);
    }catch(e){result.error=e.message}
   }
+  const mcmetaPath=item.zipPath+'.mcmeta',metaEntry=sourcePack.file(mcmetaPath);
+  if(metaEntry){
+   try{
+    const meta=JSON.parse(await metaEntry.async('string')),animation=meta.animation;
+    if(animation){
+     const frameHeight=result.width||16,frameCount=result.height?Math.floor(result.height/frameHeight):0;
+     const frames=Array.isArray(animation.frames)?animation.frames.length:frameCount;
+     const validLayout=!!(result.width&&result.height&&result.height%frameHeight===0&&frameCount>0);
+     const simpleFrames=!Array.isArray(animation.frames)||animation.frames.every(frame=>Number.isInteger(frame)||(frame&&Number.isInteger(frame.index)&&(!frame.time||Number.isInteger(frame.time))));
+     result.animation={metadata:mcmetaPath,frameHeight,availableFrames:frameCount,declaredFrames:frames,frametime:animation.frametime||1,interpolate:!!animation.interpolate,validLayout,simpleFrames,compatibility:validLayout&&simpleFrames&&!animation.interpolate?'Potential flipbook conversion':'Manual animation review'};
+     animationAnalysis.push({resource:item.resource,...result.animation});
+    }
+   }catch(e){result.animation={metadata:mcmetaPath,error:e.message,compatibility:'Invalid .mcmeta'};animationAnalysis.push({resource:item.resource,...result.animation})}
+  }
+  if(!entry)missingAssets.push({asset:item.zipPath,kind:'Texture',referenced_by:[...new Set(item.sources)],details:'Referenced texture file was not found in the resource pack.'});
+  else if(!result.readable)missingAssets.push({asset:item.zipPath,kind:'Texture',referenced_by:[...new Set(item.sources)],details:'Texture exists but could not be decoded by the browser.'});
+  else if(!result.bedrockFormatSupported)missingAssets.push({asset:item.zipPath,kind:'Unsupported format',referenced_by:[...new Set(item.sources)],details:'Current Bedrock texture export only packages PNG images.'});
   textureAnalysis.push(result);
  }
  const found=textureAnalysis.filter(x=>x.readable).length;
  document.getElementById('texture-count').textContent=textureAnalysis.length;
  document.getElementById('texture-found').textContent=found;
  document.getElementById('texture-missing').textContent=textureAnalysis.length-found;
+ document.getElementById('block-texture-count').textContent=textureAnalysis.filter(x=>x.categories.includes('Block')).length;
+ document.getElementById('item-texture-count').textContent=textureAnalysis.filter(x=>x.categories.includes('Item')).length;
+ document.getElementById('animated-texture-count').textContent=animationAnalysis.length;
  const body=document.getElementById('texture-rows');body.replaceChildren();
  for(const item of textureAnalysis){
   const tr=document.createElement('tr');
   const grid=[...new Set(item.providers.map(p=>p.gridWidth+' × '+p.gridHeight))].join(', ')||'—';
   const sources=[...new Set(item.sources)].join(', ');
-  const values=[item.resource,item.readable?item.width+' × '+item.height+' px':'—',sources,grid,item.readable?(item.divisible?'Readable':'Grid does not divide evenly'):item.exists?'Unreadable image':'File not found'];
+  const values=[item.resource,item.categories.join(', '),item.readable?item.width+' × '+item.height+' px':'—',item.format.toUpperCase()+(item.alphaChecked?(item.alpha?' / alpha':' / opaque'):' / alpha n/a'),item.animation?item.animation.compatibility:'Static',sources,grid,item.readable?(item.divisible?'Readable':'Grid does not divide evenly'):item.exists?'Unreadable image':'File not found'];
   for(const value of values){const td=document.createElement('td');td.textContent=value;tr.appendChild(td)}
   body.appendChild(tr);
  }
  document.getElementById('texture-output').hidden=false;
- document.getElementById('texture-note').textContent='Scans both bitmap font providers and Java item model texture references. Model textures are resolved through their namespace and textures/ folder; model textures do not have a bitmap glyph grid. This is asset discovery only, not Bedrock conversion.';
+ const missingBody=document.getElementById('missing-rows');missingBody.replaceChildren();
+ for(const item of missingAssets){const tr=document.createElement('tr');for(const value of [item.asset,item.kind,item.referenced_by.join(', '),item.details]){const td=document.createElement('td');td.textContent=value;tr.appendChild(td)}missingBody.appendChild(tr)}
+ document.getElementById('missing-note').textContent=missingAssets.length+' asset issue(s) found. Missing block models and broken blockstate model references are also included.';
+ document.getElementById('texture-note').textContent='Textures are classified from model and blockstate references. PNG format and alpha transparency are inspected. Animated .mcmeta files are checked for a conventional vertical frame layout and simple frame definitions.';
 }
 
 const knownVanillaParents=new Set(['builtin/generated','builtin/entity','item/generated','item/handheld','item/handheld_rod','item/handheld_mace','block/cube','block/cube_all','block/cube_column','block/cube_bottom_top','block/cube_top','block/cross','block/tinted_cross','block/orientable','block/orientable_with_bottom','block/cube_directional','block/cube_mirrored','block/cube_mirrored_all','block/cube_column_horizontal','block/cube_column_horizontal_top','block/cube_column_horizontal_side','block/cube_column_horizontal_bottom','block/cube_column_horizontal_top']);
@@ -253,19 +286,41 @@ async function loadPack(file){
     const json=JSON.parse(await sourcePack.file(path).async('string'));
     glyphs.push(...parseGlyphs(path,json));
     for(const provider of (json.providers||[])){
-     if(provider.type==='bitmap'&&provider.file)textureProviders.push({resource:provider.file,source:'Font: '+path,gridWidth:Math.max(0,...(provider.chars||[]).map(row=>Array.from(row).length)),gridHeight:(provider.chars||[]).length});
+     if(provider.type==='bitmap'&&provider.file)textureProviders.push({resource:provider.file,source:'Font: '+path,category:'Font',gridWidth:Math.max(0,...(provider.chars||[]).map(row=>Array.from(row).length)),gridHeight:(provider.chars||[]).length});
     }
    }catch(e){console.warn('Could not parse font file',path,e)}
   }
+  const blockstateFiles=Object.keys(sourcePack.files).filter(p=>/^assets\/[^/]+\/blockstates\/.+\.json$/i.test(p)&&!sourcePack.files[p].dir);
   const modelFiles=Object.keys(sourcePack.files).filter(p=>/^assets\/[^/]+\/models\/.+\.json$/i.test(p)&&!sourcePack.files[p].dir);
   for(const path of modelFiles){
    try{
     const json=JSON.parse(await sourcePack.file(path).async('string'));
     for(const [slot,resource] of Object.entries(json.textures||{})){
      if(typeof resource!=='string'||resource.startsWith('#'))continue;
-     textureProviders.push({resource,source:'Model: '+path+' ('+slot+')',gridWidth:0,gridHeight:0});
+     const category=path.includes('/models/block/')?'Block':path.includes('/models/item/')?'Item':'Other model';
+     textureProviders.push({resource,source:'Model: '+path+' ('+slot+')',category,gridWidth:0,gridHeight:0});
     }
    }catch(e){console.warn('Could not parse item model',path,e)}
+  }
+  missingAssets=[];
+  for(const path of blockstateFiles){
+   try{
+    const json=JSON.parse(await sourcePack.file(path).async('string'));
+    const modelIds=[];
+    const visit=value=>{if(Array.isArray(value))value.forEach(visit);else if(value&&typeof value==='object'){if(typeof value.model==='string')modelIds.push(value.model);Object.values(value).forEach(visit)}};
+    visit(json.variants||{});visit(json.multipart||[]);
+    for(const modelId of [...new Set(modelIds)]){
+     const parts=modelId.split(':'),ns=parts.length>1?parts[0]:path.split('/')[1],id=parts.length>1?parts.slice(1).join(':'):parts[0];
+     const modelPath='assets/'+ns+'/models/'+id+'.json';
+     if(!sourcePack.file(modelPath))missingAssets.push({asset:modelPath,kind:'Block model',referenced_by:[path],details:'Blockstate references a model JSON file that is missing.'});
+     else{
+      const modelJson=JSON.parse(await sourcePack.file(modelPath).async('string'));
+      for(const [slot,resource] of Object.entries(modelJson.textures||{})){
+       if(typeof resource==='string'&&!resource.startsWith('#'))textureProviders.push({resource,source:'Blockstate: '+path+' → '+modelPath+' ('+slot+')',category:'Block',gridWidth:0,gridHeight:0});
+      }
+     }
+    }
+   }catch(e){missingAssets.push({asset:path,kind:'Blockstate JSON',referenced_by:[path],details:'Could not parse blockstate JSON: '+e.message})}
   }
   await analyzeTextures();
   await analyzeModels(modelFiles);
@@ -426,10 +481,12 @@ document.getElementById('download-all').addEventListener('click',async()=>{
   bundle.file('Glyph-Mappings.json',JSON.stringify(glyphManifest,null,2));
   bundle.file('Icon-Chat-Codes.txt',iconChatCodesText());
   bundle.file('Geyser-Mappings-Template.json',JSON.stringify({format_version:2,items:{},note:'Template only. Add valid Geyser custom item mappings for your server; this file is not ready-to-use mapping.'},null,2));
-  bundle.file('Texture-Analysis.json',JSON.stringify({source_pack:sourceFile.name,textures:textureAnalysis.map(item=>({resource:item.resource,path:item.zipPath,found:item.exists,readable:item.readable,width:item.width,height:item.height,grid_divisible:item.divisible,referenced_by:item.sources}))},null,2));
+  bundle.file('Texture-Analysis.json',JSON.stringify({source_pack:sourceFile.name,textures:textureAnalysis.map(item=>({resource:item.resource,path:item.zipPath,categories:item.categories,found:item.exists,readable:item.readable,format:item.format,width:item.width,height:item.height,alpha:item.alphaChecked?item.alpha:null,grid_divisible:item.divisible,animation:item.animation,referenced_by:item.sources}))},null,2));
+  bundle.file('Animation-Analysis.json',JSON.stringify({source_pack:sourceFile.name,animations:animationAnalysis},null,2));
+  bundle.file('Missing-Assets.json',JSON.stringify({source_pack:sourceFile.name,missing_assets:missingAssets},null,2));
   bundle.file('Model-Compatibility-Report.json',JSON.stringify(modelReportPayload(),null,2));
   bundle.file('Conversion-Report.json',JSON.stringify({format:'nordiumm-conversion-bundle-v1',source_pack:sourceFile.name,bedrock_pack:bedrockFileName,java_pack:javaFileName,exported_bedrock_textures:bedrock.count,glyph_mappings:mapping.length,limitations:['The Bedrock pack currently packages readable PNG textures only.','Java item model geometry, item definitions and font rendering are not converted.','The Geyser mappings file is a template and requires server-specific configuration.','Server/plugin text references must be updated using Glyph-Mappings.json when glyphs are remapped.']},null,2));
-  bundle.file('README.txt',['Resource pack conversion bundle','',bedrockFileName+' — import this pack into Minecraft Bedrock.',javaFileName+' — Java resource pack with automatic private-use bitmap glyph remapping when eligible glyphs are found.','Icon-Chat-Codes.txt — remapped icon IDs and the actual characters to paste in chat.','Geyser-Mappings-Template.json — starting template only; it is not ready-to-use server configuration.','Glyph-Mappings.json — mapping plan for updating Java server/plugin text references.','Texture-Analysis.json, Model-Compatibility-Report.json and Conversion-Report.json — asset analysis and known limitations.','','This is a texture-focused Bedrock conversion. Java models, geometry, item definitions and bitmap font rendering are not converted yet.'].join('\n'));
+  bundle.file('README.txt',['Resource pack conversion bundle','',bedrockFileName+' — import this pack into Minecraft Bedrock.',javaFileName+' — Java resource pack with automatic private-use bitmap glyph remapping when eligible glyphs are found.','Icon-Chat-Codes.txt — remapped icon IDs and the actual characters to paste in chat.','Geyser-Mappings-Template.json — starting template only; it is not ready-to-use server configuration.','Glyph-Mappings.json — mapping plan for updating Java server/plugin text references.','Texture-Analysis.json, Animation-Analysis.json, Missing-Assets.json, Model-Compatibility-Report.json and Conversion-Report.json — asset analysis and known limitations.','','This is a texture-focused Bedrock conversion. Java models, geometry, item definitions and bitmap font rendering are not converted yet.'].join('\n'));
   const blob=await bundle.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}});
   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=packBaseName+'-Conversion-Bundle.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   setStatus('Downloaded '+packBaseName+'-Conversion-Bundle.zip with the Bedrock pack, remapped Java ZIP, and icon chat-code text file.','good');
@@ -461,6 +518,12 @@ document.getElementById('download-java').addEventListener('click',async()=>{
  try{setStatus('Building remapped Java resource pack…');const blob=await createJavaPackBlob();const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=(sourceFile.name.replace(/\.[^.]+$/,'')||'Resource-Pack')+'-Remapped-Java.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);setStatus(mapping.length?'Remapped Java pack exported. Update server/plugin text references using glyph-remapping-plan.json.':'No eligible private-use glyphs were found; exported the Java pack unchanged with an empty remapping manifest.','good')}
  catch(e){setStatus('Could not generate the remapped Java pack: '+e.message,'error')}
 });
+document.getElementById('download-missing-report').addEventListener('click',()=>{
+ if(!sourceFile){setStatus('Load a resource pack first.','error');return}
+ const payload={format:'nordiumm-missing-assets-v1',source_pack:sourceFile.name,missing_assets:missingAssets,animations:animationAnalysis};
+ const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+ a.href=url;a.download=sourceFile.name.replace(/\\.[^.]+$/,'')+'-Missing-Assets.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);setStatus('Exported missing asset and animation report.','good');
+});
 document.getElementById('download-model-report').addEventListener('click',()=>{
  if(!sourceFile||!modelAnalysis.length){setStatus('Load a pack containing Java model JSON files first.','error');return}
  const blob=new Blob([JSON.stringify(modelReportPayload(),null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
@@ -475,6 +538,6 @@ document.getElementById('download-map').addEventListener('click',()=>{
  const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
  a.href=url;a.download='glyph-remapping-plan.json';a.click();URL.revokeObjectURL(url);
 });
-document.getElementById('reset').addEventListener('click',()=>{sourcePack=null;sourceFile=null;glyphs=[];mapping=[];textureProviders=[];textureAnalysis=[];modelAnalysis=[];fileInput.value='';results.hidden=true;document.getElementById('texture-output').hidden=true;setStatus('No resource pack loaded.')});
+document.getElementById('reset').addEventListener('click',()=>{sourcePack=null;sourceFile=null;glyphs=[];mapping=[];textureProviders=[];textureAnalysis=[];modelAnalysis=[];missingAssets=[];animationAnalysis=[];fileInput.value='';results.hidden=true;document.getElementById('texture-output').hidden=true;setStatus('No resource pack loaded.')});
 </script>
 </body></html>
