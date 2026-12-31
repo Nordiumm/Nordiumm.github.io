@@ -165,15 +165,33 @@ async function analyzeModels(paths){
   const overrides=Array.isArray(json.overrides)?json.overrides.length:0;
   const findings=[];
   let parentState='No parent';
-  if(parent){
-   const parentPath=modelParentPath(parent,namespace);
-   const parentParts=parent.split(':');
+  const inheritance=[{path,json}];
+  const visited=new Set([path]);
+  let nextParent=parent,depth=0;
+  while(nextParent&&depth++<32){
+   const parentPath=modelParentPath(nextParent,namespace);
+   const parentParts=nextParent.split(':');
    const parentNamespace=parentParts.length>1?parentParts[0]:'minecraft';
-   if(docs.has(parentPath)){parentState='Pack parent';}
-   else if(parentNamespace==='minecraft'&&knownVanillaParents.has(parentParts.slice(-1)[0].includes('/')?parentParts.slice(-1)[0]:parentParts.slice(1).join(':'))||parentNamespace==='minecraft'&&knownVanillaParents.has(parentParts.slice(1).join(':'))){parentState='Known vanilla parent';}
-   else if(parentNamespace==='minecraft'){parentState='External vanilla parent';findings.push('Parent is not included in this pack; its vanilla definition cannot be inspected here.')}
-   else{parentState='Missing custom parent';findings.push('Custom parent file was not found: '+parentPath)}
+   if(visited.has(parentPath)){parentState='Parent cycle';findings.push('Circular parent inheritance detected at '+parentPath);break}
+   if(docs.has(parentPath)){
+    visited.add(parentPath);const parentJson=docs.get(parentPath);inheritance.push({path:parentPath,json:parentJson});
+    if(parentState==='No parent')parentState='Pack parent';
+    nextParent=typeof parentJson.parent==='string'?parentJson.parent:'';
+    continue;
+   }
+   const normalizedParent=parentParts.length>1?parentParts.slice(1).join(':'):parentParts[0];
+   if(parentNamespace==='minecraft'&&knownVanillaParents.has(normalizedParent)){
+    if(parentState==='No parent')parentState='Known vanilla parent';
+   }else if(parentNamespace==='minecraft'){
+    if(parentState==='No parent')parentState='External vanilla parent';
+    findings.push('Vanilla parent is not included in this pack and cannot be inspected: '+nextParent);
+   }else{
+    parentState='Missing custom parent';findings.push('Custom parent file was not found: '+parentPath);
+   }
+   break;
   }
+  if(depth>=32&&nextParent){parentState='Parent depth limit';findings.push('Parent chain exceeded 32 levels; inheritance could not be fully checked.')}
+  const inheritedTextures=Object.assign({},...inheritance.slice().reverse().map(entry=>entry.json.textures||{}));
   if(elements)findings.push(elements+' custom element(s) define Java geometry; geometry needs Bedrock-specific conversion.');
   if(overrides)findings.push(overrides+' item override(s) detected; predicate-based Java overrides are not directly portable.');
   if(json.display&&Object.keys(json.display).length)findings.push('Display transforms are present; Bedrock placement/rotation may need adjustment.');
@@ -188,7 +206,7 @@ async function analyzeModels(paths){
   for(const [slot,value] of textureVars){
    let current=value,steps=0,seen=new Set(),resolved=false;
    while(current&&current.startsWith('#')&&steps++<24&&!seen.has(current)){
-    seen.add(current);const next=json.textures?.[current.slice(1)];
+    seen.add(current);const next=inheritedTextures[current.slice(1)];
     if(typeof next!=='string')break;
     current=next;
    }
@@ -198,8 +216,8 @@ async function analyzeModels(paths){
   if(parentState==='Missing custom parent'){}
   else if(overrides||elements||unknown.length||json.loader||parentState==='External vanilla parent'){}
   const simple=!elements&&!overrides&&!unknown.length&&!json.loader&&(parentState==='Known vanilla parent'||parentState==='No parent'||parentState==='Pack parent');
-  const status=parentState==='Missing custom parent'?'Missing parent':simple?'Simple candidate':'Manual review';
-  modelAnalysis.push({path,parent:parent||'—',parentState,elements,faces,overrides,status,level:status==='Simple candidate'?'good':status==='Missing parent'?'bad':'warn',findings:findings.length?findings:['No obvious structural blockers detected.'],textures:refs});
+  const status=['Missing custom parent','Parent cycle','Parent depth limit'].includes(parentState)?'Parent issue':simple?'Simple candidate':'Manual review';
+  modelAnalysis.push({path,parent:parent||'—',parentState,parentChain:inheritance.map(entry=>entry.path),elements,faces,overrides,status,level:status==='Simple candidate'?'good':status==='Parent issue'?'bad':'warn',findings:findings.length?findings:['No obvious structural blockers detected.'],textures:refs});
  }
  const counts={simple:modelAnalysis.filter(m=>m.status==='Simple candidate').length,review:modelAnalysis.filter(m=>m.status!=='Simple candidate').length};
  document.getElementById('model-count').textContent=modelAnalysis.length;
