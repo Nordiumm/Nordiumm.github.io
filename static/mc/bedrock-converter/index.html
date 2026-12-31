@@ -46,7 +46,7 @@
 </div>
 </div>
 <aside class="texture-sidebar"><div id="texture-output" hidden>
-<div class="section-head"><h2>Bitmap texture analysis</h2><div class="actions"><button class="button secondary small-button" id="download-textures">Export referenced textures</button><button class="button small-button" id="download-bedrock">Generate Bedrock .mcpack</button></div></div>
+<div class="section-head"><h2>Texture asset analysis</h2><div class="actions"><button class="button secondary small-button" id="download-textures">Export referenced textures</button><button class="button small-button" id="download-bedrock">Generate Bedrock .mcpack</button></div></div>
 <div class="stat-grid">
 <div class="stat"><strong id="texture-count">0</strong><span>Referenced textures</span></div>
 <div class="stat"><strong id="texture-found">0</strong><span>Textures found</span></div>
@@ -78,7 +78,7 @@
 </section>
 <section class="tool-panel" style="margin-top:12px">
 <h2 class="section-title">What this version checks</h2>
-<p class="note" style="margin-top:0">Scans Java bitmap-font and item-model texture references. The Bedrock export currently packages readable textures, creates a resource-pack manifest and builds a Bedrock item texture atlas.</p>
+<p class="note" style="margin-top:0">Scans blockstates, block and item models, bitmap-font textures, image formats, dimensions, transparency, animation metadata and missing asset references. Bedrock exports register detected block and item textures in separate atlases.</p>
 <p class="note">Java model geometry, item definitions, font rendering and Geyser item mappings still need separate conversion or configuration. A texture-only .mcpack is a valid starting resource pack, not a complete conversion of every Java pack feature.</p>
 </section>
 </main>
@@ -184,7 +184,7 @@ async function analyzeTextures(){
 const knownVanillaParents=new Set(['builtin/generated','builtin/entity','item/generated','item/handheld','item/handheld_rod','item/handheld_mace','block/cube','block/cube_all','block/cube_column','block/cube_bottom_top','block/cube_top','block/cross','block/tinted_cross','block/orientable','block/orientable_with_bottom','block/cube_directional','block/cube_mirrored','block/cube_mirrored_all','block/cube_column_horizontal','block/cube_column_horizontal_top','block/cube_column_horizontal_side','block/cube_column_horizontal_bottom','block/cube_column_horizontal_top']);
 function modelParentPath(parent,namespace){
  const parts=String(parent||'').split(':');
- return 'assets/'+(parts.length>1?parts[0]:namespace)+'/models/'+(parts.length>1?parts.slice(1).join(':'):parts[0])+'.json';
+ return 'assets/'+(parts.length>1?parts[0]:'minecraft')+'/models/'+(parts.length>1?parts.slice(1).join(':'):parts[0])+'.json';
 }
 async function analyzeModels(paths){
  modelAnalysis=[];
@@ -314,9 +314,9 @@ async function loadPack(file){
     const visit=value=>{if(Array.isArray(value))value.forEach(visit);else if(value&&typeof value==='object'){if(typeof value.model==='string')modelIds.push(value.model);Object.values(value).forEach(visit)}};
     visit(json.variants||{});visit(json.multipart||[]);
     for(const modelId of [...new Set(modelIds)]){
-     const parts=modelId.split(':'),ns=parts.length>1?parts[0]:path.split('/')[1],id=parts.length>1?parts.slice(1).join(':'):parts[0];
+     const parts=modelId.split(':'),ns=parts.length>1?parts[0]:'minecraft',id=parts.length>1?parts.slice(1).join(':'):parts[0];
      const modelPath='assets/'+ns+'/models/'+id+'.json';
-     if(!sourcePack.file(modelPath))missingAssets.push({asset:modelPath,kind:'Block model',referenced_by:[path],details:'Blockstate references a model JSON file that is missing.'});
+     if(!sourcePack.file(modelPath)&&ns!=='minecraft')missingAssets.push({asset:modelPath,kind:'Block model',referenced_by:[path],details:'Blockstate references a custom model JSON file that is missing.'});
      else{
       const modelJson=JSON.parse(await sourcePack.file(modelPath).async('string'));
       for(const [slot,resource] of Object.entries(modelJson.textures||{})){
