@@ -178,7 +178,7 @@ async function analyzeTextures(){
  const missingBody=document.getElementById('missing-rows');missingBody.replaceChildren();
  for(const item of missingAssets){const tr=document.createElement('tr');for(const value of [item.asset,item.kind,item.referenced_by.join(', '),item.details]){const td=document.createElement('td');td.textContent=value;tr.appendChild(td)}missingBody.appendChild(tr)}
  document.getElementById('missing-note').textContent=missingAssets.length+' asset issue(s) found. Missing block models and broken blockstate model references are also included.';
- document.getElementById('texture-note').textContent='Textures are classified from model and blockstate references. PNG format and alpha transparency are inspected. Supported single-column vertical block animations are converted into Bedrock flipbook metadata. Interpolated animations, multi-column sheets and animated item textures remain manual-review cases.';
+ document.getElementById('texture-note').textContent='Textures are classified from model and blockstate references. PNG format and alpha transparency are inspected. Supported single-column vertical block animations are converted into Bedrock flipbook metadata. Animated item textures are exported as individual frames with timing metadata, but are not automatically animated by Bedrock.';
 }
 
 const knownVanillaParents=new Set(['builtin/generated','builtin/entity','item/generated','item/handheld','item/handheld_rod','item/handheld_mace','block/cube','block/cube_all','block/cube_column','block/cube_bottom_top','block/cube_top','block/cross','block/tinted_cross','block/orientable','block/orientable_with_bottom','block/cube_directional','block/cube_mirrored','block/cube_mirrored_all','block/cube_column_horizontal','block/cube_column_horizontal_top','block/cube_column_horizontal_side','block/cube_column_horizontal_bottom','block/cube_column_horizontal_top']);
@@ -409,13 +409,58 @@ async function createBedrockFlipbook(item,atlasKey,bedrockTexture){
  if(expanded.length<2)return {entry:null,status:'Not converted: the animation resolves to fewer than two playback frames.'};
  return {entry:{flipbook_texture:bedrockTexture,atlas_tile:atlasKey,ticks_per_frame:ticksPerFrame,frames:expanded,blend_frames:false},status:'Converted to Bedrock flipbook'};
 }
+
+async function extractAnimatedItemFrames(item,namespace,relative,atlasPrefix,out,itemTextureData){
+ const animation=item.animation;
+ if(!animation)return {manifest:null,status:'Static'};
+ if(!animation.validLayout||animation.interpolate)return {manifest:null,status:'Not converted: invalid frame layout or interpolation is enabled.'};
+ const metadataEntry=sourcePack.file(animation.metadata);
+ if(!metadataEntry)return {manifest:null,status:'Not converted: Java animation metadata is missing.'};
+ let metadata;
+ try{metadata=JSON.parse(await metadataEntry.async('string'))}catch(e){return {manifest:null,status:'Not converted: invalid Java animation metadata.'}}
+ const source=metadata.animation||{},frameWidth=animation.frameWidth,frameHeight=animation.frameHeight;
+ const columns=Math.floor(item.width/frameWidth),rows=Math.floor(item.height/frameHeight),available=columns*rows;
+ if(!columns||!rows||available<2)return {manifest:null,status:'Not converted: fewer than two complete frames were found.'};
+ const sourceFrames=Array.isArray(source.frames)?source.frames:Array.from({length:available},(_,index)=>index);
+ if(!sourceFrames.length)return {manifest:null,status:'Not converted: the animation has no frames.'};
+ const sequence=[];
+ for(const frame of sourceFrames){
+  const index=Number.isInteger(frame)?frame:frame&&Number.isInteger(frame.index)?frame.index:-1;
+  const time=frame&&typeof frame==='object'&&Number.isInteger(frame.time)?frame.time:(Number.isInteger(source.frametime)&&source.frametime>0?source.frametime:1);
+  if(index<0||index>=available||time<1)return {manifest:null,status:'Not converted: a frame index or duration is outside the supported range.'};
+  sequence.push({index,time});
+ }
+ if(sequence.length>2048)return {manifest:null,status:'Not converted: animation contains too many frame entries.'};
+ const imageEntry=sourcePack.file(item.zipPath);
+ let bitmap;
+ try{bitmap=await createImageBitmap(await imageEntry.async('blob'))}catch(e){return {manifest:null,status:'Not converted: source image could not be decoded.'}}
+ const frames=[];
+ try{
+  for(let i=0;i<sequence.length;i++){
+   const frame=sequence[i],x=(frame.index%columns)*frameWidth,y=Math.floor(frame.index/columns)*frameHeight;
+   const canvas=document.createElement('canvas');canvas.width=frameWidth;canvas.height=frameHeight;
+   const context=canvas.getContext('2d');if(!context)throw new Error('Canvas 2D context is unavailable.');
+   context.drawImage(bitmap,x,y,frameWidth,frameHeight,0,0,frameWidth,frameHeight);
+   const png=await new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('Could not encode an animation frame as PNG.')),'image/png'));
+   const frameKey=atlasPrefix+'_frame_'+String(i).padStart(4,'0');
+   const framePath='textures/items/animated/'+namespace+'/'+relative+'/'+String(i).padStart(4,'0')+'.png';
+   const bedrockTexture=framePath.replace(/\\.png$/i,'');
+   out.file(framePath,await png.arrayBuffer());
+   itemTextureData[frameKey]={textures:[bedrockTexture]};
+   frames.push({order:i,source_frame:frame.index,duration_ticks:frame.time,atlas_key:frameKey,texture:bedrockTexture,path:framePath});
+  }
+ }catch(e){return {manifest:null,status:'Not converted: '+e.message}}
+ finally{bitmap.close()}
+ return {manifest:{java_resource:item.resource,frame_width:frameWidth,frame_height:frameHeight,playback:'Manual/custom playback required; Bedrock item atlas entries do not animate automatically.',frames},status:'Frames extracted; automatic playback is not supported natively'};
+}
+
 async function createBedrockPackBlob(){
  const readable=textureAnalysis.filter(item=>item.readable);
  if(!readable.length)throw new Error('No readable textures are available for the Bedrock pack.');
  const out=new JSZip();
  const uuid=()=>{const bytes=crypto.getRandomValues(new Uint8Array(16));bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;const h=[...bytes].map(v=>v.toString(16).padStart(2,'0')).join('');return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20)};
  const packName=sourceFile.name.replace(/\.zip$/i,'')+' Bedrock Textures';
- const itemTextureData={},terrainTextureData={},report=[],flipbookEntries=[],convertedAnimations=[];
+ const itemTextureData={},terrainTextureData={},report=[],flipbookEntries=[],convertedAnimations=[],extractedItemAnimations=[];
  for(let i=0;i<readable.length;i++){
   const item=readable[i],match=item.zipPath.match(/^assets\/([^/]+)\/textures\/(.+)\.png$/i);
   if(!match||!item.bedrockFormatSupported)continue;
@@ -438,9 +483,14 @@ async function createBedrockPackBlob(){
     }
    }else{
     itemTextureData[atlasKey]={textures:[bedrockTexture]};
-    if(item.animation&&!item.animation.conversion)item.animation.conversion='Not converted: Bedrock flipbook export is currently limited to block textures.';
+    if(item.animation){
+     const extracted=await extractAnimatedItemFrames(item,namespace,relative,atlasKey,out,itemTextureData);
+     item.animation.conversion=extracted.status;
+     const animationRecord=animationAnalysis.find(record=>record.resource===item.resource);if(animationRecord)animationRecord.conversion=extracted.status;
+     if(extracted.manifest)extractedItemAnimations.push(extracted.manifest);
+    }
    }
-   const animationStatus=category==='Block'?(item.animation?.conversion||item.animation?.compatibility||'Static'):(item.animation?'Not converted: animated item textures are not supported.':'Static');
+   const animationStatus=category==='Block'?(item.animation?.conversion||item.animation?.compatibility||'Static'):(item.animation?.conversion||'Static');
    report.push({java_resource:item.resource,category,source_path:item.zipPath,bedrock_texture:bedrockTexture,atlas_key:atlasKey,width:item.width,height:item.height,alpha:item.alphaChecked?item.alpha:null,dimension_status:item.dimensionStatus||null,animation:animationStatus,referenced_by:[...new Set(item.sources)]});
   }
  }
@@ -449,9 +499,10 @@ async function createBedrockPackBlob(){
  if(Object.keys(itemTextureData).length)out.file('textures/item_texture.json',JSON.stringify({resource_pack_name:packName,texture_name:'atlas.items',texture_data:itemTextureData},null,2));
  if(Object.keys(terrainTextureData).length)out.file('textures/terrain_texture.json',JSON.stringify({resource_pack_name:packName,texture_name:'atlas.terrain',padding:8,num_mip_levels:4,texture_data:terrainTextureData},null,2));
  if(flipbookEntries.length)out.file('textures/flipbook_textures.json',JSON.stringify(flipbookEntries,null,2));
- out.file('conversion-report.json',JSON.stringify({format:'nordiumm-bedrock-texture-pack-v2',source_pack:sourceFile.name,exported_textures:report.length,converted_block_animations:convertedAnimations.length,converted_animations:convertedAnimations,limitations:['Only readable PNG texture assets are copied.','Supported single-column block animations are converted to textures/flipbook_textures.json.','Animated item textures, interpolated animations and multi-column frame sheets are not converted.','Java item model JSON and geometry are not converted.','Java bitmap font providers are not converted into Bedrock font assets.','Geyser custom item mappings must be configured separately.'],textures:report,animation_analysis:animationAnalysis},null,2));
+ if(extractedItemAnimations.length)out.file('textures/item_animation_manifest.json',JSON.stringify({format:'nordiumm-bedrock-item-frame-sequence-v1',note:'Bedrock does not automatically play these item atlas frames. Use a custom runtime, script or manual animation system to play them.',animations:extractedItemAnimations},null,2));
+ out.file('conversion-report.json',JSON.stringify({format:'nordiumm-bedrock-texture-pack-v2',source_pack:sourceFile.name,exported_textures:report.length,converted_block_animations:convertedAnimations.length,converted_animations:convertedAnimations,limitations:['Only readable PNG texture assets are copied.','Supported single-column block animations are converted to textures/flipbook_textures.json.','Animated item textures are exported as individual PNG frames with timing metadata; automatic playback is not supported natively. Interpolated animations and unsupported frame layouts are not converted.','Java item model JSON and geometry are not converted.','Java bitmap font providers are not converted into Bedrock font assets.','Geyser custom item mappings must be configured separately.'],textures:report,animation_analysis:animationAnalysis},null,2));
  out.file('geyser-custom-mappings-template.json',JSON.stringify({format_version:2,items:{}},null,2));
- out.file('README.txt',['Bedrock resource pack generated by Bedrock Pack Converter','','Import this .mcpack into Minecraft Bedrock to load the packaged texture assets.','Block textures are registered in textures/terrain_texture.json; item textures are registered in textures/item_texture.json.','Supported block animations are described in textures/flipbook_textures.json.','','ANIMATION LIMITATIONS:','- Single-column vertical Java block animations with valid frame indices and no interpolation are converted.','- Java per-frame timing is represented by expanding Bedrock frame indices using a common ticks-per-frame value.','- Animated item textures, interpolated animations and multi-column frame sheets remain manual-review cases.','','OTHER LIMITATIONS:','- This export does not convert Java model geometry or item definitions.','- Atlas entries do not automatically replace vanilla textures or create custom Geyser items.','- Configure Geyser custom item mappings separately.','- Java server/plugin text references and custom glyph IDs are not changed by this Bedrock export.','','See conversion-report.json and Animation-Analysis.json for conversion results and limitations.'].join('\n'));
+ out.file('README.txt',['Bedrock resource pack generated by Bedrock Pack Converter','','Import this .mcpack into Minecraft Bedrock to load the packaged texture assets.','Block textures are registered in textures/terrain_texture.json; item textures are registered in textures/item_texture.json.','Supported block animations are described in textures/flipbook_textures.json.','','ANIMATION LIMITATIONS:','- Single-column vertical Java block animations with valid frame indices and no interpolation are converted.','- Java per-frame timing is represented by expanding Bedrock frame indices using a common ticks-per-frame value.','- Animated item textures are split into individual PNG frames and registered in the item atlas; item_animation_manifest.json preserves frame order and timing, but automatic playback requires a custom runtime.\n- Interpolated animations and invalid frame layouts remain manual-review cases.','','OTHER LIMITATIONS:','- This export does not convert Java model geometry or item definitions.','- Atlas entries do not automatically replace vanilla textures or create custom Geyser items.','- Configure Geyser custom item mappings separately.','- Java server/plugin text references and custom glyph IDs are not changed by this Bedrock export.','','See conversion-report.json and Animation-Analysis.json for conversion results and limitations.'].join('\n'));
  return {blob:await out.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}}),count:report.length,animationCount:convertedAnimations.length};
 }
 function iconChatCodesText(){
