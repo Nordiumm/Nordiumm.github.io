@@ -99,7 +99,7 @@ function parseGlyphs(path,data){
   for(let y=0;y<height;y++)for(let x=0;x<rows[y].length;x++){
    const char=rows[y][x],codepoint=char.codePointAt(0);
    if(char===' '||char==='\u0000')continue;
-   found.push({font:path,codepoint,cell:x+','+y,provider:provider.file||'',width,height});
+   found.push({font:path,codepoint,character:char,cell:x+','+y,column:x,row:y,provider:provider.file||'',width,height});
   }
  }
  return found;
@@ -476,7 +476,7 @@ document.getElementById('download-bedrock').addEventListener('click',async()=>{
   const result=await createBedrockPackBlob();
   const url=URL.createObjectURL(result.blob),a=document.createElement('a');
   a.href=url;a.download=(sourceFile.name.replace(/\.[^.]+$/,'')||'Resource-Pack')+'-Bedrock.mcpack';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-  setStatus('Generated Bedrock .mcpack with '+result.count+' texture entries, '+result.animationCount+' converted block animation(s), '+result.itemAnimationCount+' extracted item animation(s), and '+result.itemMappingCount+' Geyser item mapping(s). Item animation frames are extracted but need a custom playback implementation.','good');
+  setStatus('Generated Bedrock .mcpack with '+result.count+' texture entries, '+result.fontGlyphCount+' font glyph(s) in '+result.fontSheets.length+' dynamically sized sheet(s), '+result.fontFailureCount+' font conversion issue(s), '+result.animationCount+' converted block animation(s), and '+result.itemMappingCount+' Geyser item mapping(s). See font-conversion-report.json inside the pack for every character and any failures.','good');
  }catch(e){setStatus('Could not generate the Bedrock pack: '+e.message,'error')}
 });
 
@@ -560,6 +560,48 @@ async function extractAnimatedItemFrames(item,namespace,relative,atlasPrefix,out
  return {manifest:{java_resource:item.resource,frame_width:frameWidth,frame_height:frameHeight,playback:'Manual/custom playback required; Bedrock item atlas entries do not animate automatically.',frames},status:'Frames extracted; automatic playback is not supported natively'};
 }
 
+async function createBedrockFontSheets(out){
+ const sourceGlyphs=glyphs.filter(g=>g.font==='assets/minecraft/font/default.json');
+ const failures=[],mappings=[],pages=new Map(),bitmapCache=new Map(),seen=new Set();
+ for(const glyph of sourceGlyphs){
+  if(seen.has(glyph.codepoint)){failures.push({character:glyph.character,codepoint:'U+'+hex(glyph.codepoint),reason:'Duplicate character in default.json; only the first provider occurrence is used.'});continue}
+  seen.add(glyph.codepoint);
+  if(!glyph.provider){failures.push({character:glyph.character,codepoint:'U+'+hex(glyph.codepoint),reason:'Bitmap provider has no texture file.'});continue}
+  const zipPath=textureZipPath(glyph.provider),entry=sourcePack.file(zipPath);
+  if(!entry){failures.push({character:glyph.character,codepoint:'U+'+hex(glyph.codepoint),texture:glyph.provider,reason:'Referenced bitmap texture is missing.'});continue}
+  try{
+   if(!bitmapCache.has(zipPath))bitmapCache.set(zipPath,await createImageBitmap(await entry.async('blob')));
+   const bitmap=bitmapCache.get(zipPath);
+   if(!glyph.width||!glyph.height||bitmap.width%glyph.width!==0||bitmap.height%glyph.height!==0){failures.push({character:glyph.character,codepoint:'U+'+hex(glyph.codepoint),texture:glyph.provider,reason:'Texture dimensions do not divide evenly into the bitmap provider grid.'});continue}
+   const cellWidth=bitmap.width/glyph.width,cellHeight=bitmap.height/glyph.height;
+   if(!cellWidth||!cellHeight||glyph.column>=glyph.width||glyph.row>=glyph.height){failures.push({character:glyph.character,codepoint:'U+'+hex(glyph.codepoint),texture:glyph.provider,reason:'Invalid bitmap cell coordinates.'});continue}
+   const page=glyph.codepoint>>8;
+   if(!pages.has(page))pages.set(page,[]);
+   pages.get(page).push({glyph,bitmap,cellWidth,cellHeight,sx:glyph.column*cellWidth,sy:glyph.row*cellHeight});
+  }catch(e){failures.push({character:glyph.character,codepoint:'U+'+hex(glyph.codepoint),texture:glyph.provider,reason:'Could not decode bitmap texture: '+e.message})}
+ }
+ const sheets=[];
+ for(const [page,entries] of pages){
+  const cellSize=Math.max(1,...entries.map(item=>Math.max(item.cellWidth,item.cellHeight)));
+  const sheetSize=cellSize*16;
+  if(sheetSize>16384){for(const item of entries)failures.push({character:item.glyph.character,codepoint:'U+'+hex(item.glyph.codepoint),texture:item.glyph.provider,reason:'Required glyph sheet exceeds the browser canvas size limit.'});continue}
+  const canvas=document.createElement('canvas');canvas.width=sheetSize;canvas.height=sheetSize;
+  const context=canvas.getContext('2d');
+  if(!context){for(const item of entries)failures.push({character:item.glyph.character,codepoint:'U+'+hex(item.glyph.codepoint),reason:'Could not create a canvas for the glyph sheet.'});continue}
+  for(const item of entries){
+   const cell=item.glyph.codepoint&255,x=(cell%16)*cellSize,y=Math.floor(cell/16)*cellSize;
+   const dx=x+Math.floor((cellSize-item.cellWidth)/2),dy=y+Math.floor((cellSize-item.cellHeight)/2);
+   context.drawImage(item.bitmap,item.sx,item.sy,item.cellWidth,item.cellHeight,dx,dy,item.cellWidth,item.cellHeight);
+   mappings.push({character:item.glyph.character,codepoint:'U+'+hex(item.glyph.codepoint),texture:item.glyph.provider,source_cell:item.glyph.cell,sheet:'font/glyph_'+hex(page)+'.png',sheet_cell:(cell%16)+','+Math.floor(cell/16),source_size:item.cellWidth+'x'+item.cellHeight,cell_size:cellSize+'x'+cellSize});
+  }
+  const blob=await new Promise((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(new Error('Could not encode glyph sheet PNG.')),'image/png'));
+  out.file('font/glyph_'+hex(page)+'.png',await blob.arrayBuffer());
+  sheets.push({path:'font/glyph_'+hex(page)+'.png',page:'U+'+hex(page<<8),width:sheetSize,height:sheetSize,cell_size:cellSize,columns:16,rows:16,glyphs:entries.length});
+ }
+ for(const bitmap of bitmapCache.values())bitmap.close();
+ return {sheets,mappings,failures,sourceGlyphCount:sourceGlyphs.length};
+}
+
 async function createBedrockPackBlob(){
  const readable=textureAnalysis.filter(item=>item.readable);
  if(!readable.length)throw new Error('No readable textures are available for the Bedrock pack.');
@@ -573,7 +615,7 @@ async function createBedrockPackBlob(){
   const namespace=match[1],relative=match[2],entry=sourcePack.file(item.zipPath);if(!entry)continue;
   const bytes=await entry.async('uint8array'),categories=item.categories||[],targets=[];
   if(categories.includes('Block'))targets.push('Block');
-  if(categories.includes('Item')||!categories.includes('Block'))targets.push('Item');
+  if(categories.includes('Item')||(!categories.includes('Block')&&!categories.includes('Font')))targets.push('Item');
   for(const category of targets){
    const folder=category==='Block'?'blocks':'items',destination='textures/'+folder+'/converted/'+namespace+'/'+relative+'.png';
    const atlasKey=('converted_'+folder+'_'+namespace+'_'+relative).toLowerCase().replace(/[^a-z0-9_]/g,'_')+'_'+i;
@@ -625,15 +667,18 @@ async function createBedrockPackBlob(){
   geyserMappings.items[candidate.java_item].push({type:'definition',model:candidate.item_model,bedrock_identifier:candidate.bedrock_identifier,bedrock_options:{icon,...(candidate.handheld?{display_handheld:true}:{})}});
   generatedItemMappings.push({java_item:candidate.java_item,item_model:candidate.item_model,model:candidate.model,bedrock_identifier:candidate.bedrock_identifier,texture_resource:candidate.texture_resource,bedrock_texture:texturePath,icon,format:'Java 26.3 item definition'});
  }
- if(!report.length)throw new Error('No supported texture paths could be packaged.');
- out.file('manifest.json',JSON.stringify({format_version:2,header:{name:packName,description:'Textures extracted from '+sourceFile.name+'. Supported block flipbook animations are converted; Java models and fonts are not converted.',uuid:uuid(),version:[1,0,0],min_engine_version:[1,20,0]},modules:[{type:'resources',description:'Converted texture assets and supported block animations',uuid:uuid(),version:[1,0,0]}]},null,2));
+ const fontResult=await createBedrockFontSheets(out);
+ if(!report.length&&!fontResult.sheets.length)throw new Error('No supported texture paths or default.json bitmap font glyphs could be packaged.');
+ const packVersion=[1,0,1];
+ out.file('manifest.json',JSON.stringify({format_version:2,header:{name:packName,description:'Textures and bitmap font glyphs converted from '+sourceFile.name+'.',uuid:uuid(),version:packVersion,min_engine_version:[1,20,0]},modules:[{type:'resources',description:'Converted textures, bitmap font glyph sheets and supported block animations',uuid:uuid(),version:packVersion}]},null,2));
  if(Object.keys(itemTextureData).length)out.file('textures/item_texture.json',JSON.stringify({resource_pack_name:packName,texture_name:'atlas.items',texture_data:itemTextureData},null,2));
  if(Object.keys(terrainTextureData).length)out.file('textures/terrain_texture.json',JSON.stringify({resource_pack_name:packName,texture_name:'atlas.terrain',padding:8,num_mip_levels:4,texture_data:terrainTextureData},null,2));
  if(flipbookEntries.length)out.file('textures/flipbook_textures.json',JSON.stringify(flipbookEntries,null,2));
  if(extractedItemAnimations.length)out.file('textures/item_animation_manifest.json',JSON.stringify({format:'nordiumm-bedrock-item-frame-sequence-v1',note:'Bedrock does not automatically play these item atlas frames. Use a custom runtime, script or manual animation system to play them.',animations:extractedItemAnimations},null,2));
- out.file('conversion-report.json',JSON.stringify({format:'nordiumm-bedrock-texture-pack-v4',source_pack:sourceFile.name,java_target:'26.3',exported_textures:report.length,converted_block_animations:convertedAnimations.length,converted_animations:convertedAnimations,extracted_item_animations:extractedItemAnimations.length,generated_geyser_item_mappings:generatedItemMappings.length,item_mapping_issues:mappingIssues,generated_item_mappings:generatedItemMappings,limitations:['Only readable PNG texture assets are copied.','Supported block animation frame grids are converted to textures/flipbook_textures.json.','Animated item textures are exported as individual PNG frames with timing metadata; Bedrock flipbook animation is for block textures and does not animate the item atlas.','Java item model geometry and display transforms are not converted.','Simple Java 26.3 static item definitions under assets/minecraft/items are mapped using Geyser v2 definition entries.','Dynamic item model trees (select, condition, range_dispatch, composite and special) are reported for manual mapping.','Legacy custom_model_data overrides are mapped separately when resolvable.','Java bitmap font providers are not converted into Bedrock font assets.'],textures:report,animation_analysis:animationAnalysis},null,2));
- out.file('README.txt',['Bedrock resource pack generated by Bedrock Pack Converter','','Import this .mcpack into Minecraft Bedrock to load the packaged texture assets.','Block textures are registered in textures/terrain_texture.json; item textures are registered in textures/item_texture.json.','Supported block animations are described in textures/flipbook_textures.json.','The Geyser custom item mappings are supplied separately in the conversion bundle, not inside this .mcpack.','','ANIMATION LIMITATIONS:','- Valid Java block animation frame grids with valid frame indices and no interpolation are converted.','- Java per-frame timing is represented by expanding Bedrock frame indices using a common ticks-per-frame value.','- Animated item textures are split into individual PNG frames and registered in the item atlas; item_animation_manifest.json preserves frame order and timing, but the Bedrock flipbook system animates block textures, not item atlas entries.\n- Interpolated animations and invalid frame layouts remain manual-review cases.','','ITEM MAPPING NOTES:','- Geyser-Mappings-Template.json contains Geyser v2 definition mappings for supported static Java 26.3 item definitions, plus legacy mappings for older custom_model_data overrides.','- Dynamic 26.3 item model trees and namespaced custom item models without a detectable base Java item require manual mapping.','','OTHER LIMITATIONS:','- This export does not convert Java model geometry or modern item model definitions.','- Atlas entries do not automatically replace vanilla textures or create custom Geyser items.','- Configure Geyser custom item mappings separately.','- Java server/plugin text references and custom glyph IDs are not changed by this Bedrock export.','','See conversion-report.json and Animation-Analysis.json for conversion results and limitations.'].join('\n'));
- return {blob:await out.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}}),count:report.length,animationCount:convertedAnimations.length,itemAnimationCount:extractedItemAnimations.length,itemMappingCount:generatedItemMappings.length,geyserMappings,generatedItemMappings,itemMappingIssues:mappingIssues};
+ out.file('font-conversion-report.json',JSON.stringify({source_font:'assets/minecraft/font/default.json',source_glyphs:fontResult.sourceGlyphCount,converted_glyphs:fontResult.mappings.length,sheets:fontResult.sheets,mappings:fontResult.mappings,failed:fontResult.failures},null,2));
+ out.file('conversion-report.json',JSON.stringify({format:'nordiumm-bedrock-texture-pack-v5',source_pack:sourceFile.name,java_target:'26.3',manifest_version:packVersion,exported_textures:report.length,converted_font_glyphs:fontResult.mappings.length,font_sheets:fontResult.sheets,failed_font_glyphs:fontResult.failures,converted_block_animations:convertedAnimations.length,converted_animations:convertedAnimations,extracted_item_animations:extractedItemAnimations.length,generated_geyser_item_mappings:generatedItemMappings.length,item_mapping_issues:mappingIssues,generated_item_mappings:generatedItemMappings,limitations:['Only readable PNG texture assets are copied.','Bitmap glyphs declared in assets/minecraft/font/default.json are copied into Bedrock font/glyph_XX.png sheets.','Glyph sheets use a 16 by 16 character grid with dynamically sized square cells based on the largest source bitmap cell on each page; source glyph pixels are not stretched.','Only the default Java font bitmap providers are converted. Other font JSON files and non-bitmap providers are not converted.','Supported block animation frame grids are converted to textures/flipbook_textures.json.','Animated item textures are exported as individual PNG frames with timing metadata; Bedrock flipbook animation is for block textures and does not animate the item atlas.','Java item model geometry and display transforms are not converted.','Simple Java 26.3 static item definitions under assets/minecraft/items are mapped using Geyser v2 definition entries.','Dynamic item model trees (select, condition, range_dispatch, composite and special) are reported for manual mapping.','Legacy custom_model_data overrides are mapped separately when resolvable.'],textures:report,animation_analysis:animationAnalysis},null,2));
+ out.file('README.txt',['Bedrock resource pack generated by Bedrock Pack Converter','','Import this .mcpack into Minecraft Bedrock to load the packaged texture assets.','Block textures are registered in textures/terrain_texture.json; item textures are registered in textures/item_texture.json.','Default Java bitmap font glyphs are converted into font/glyph_XX.png sheets. Each sheet uses a 16×16 character grid with square cells sized dynamically per page to fit the largest source glyph without stretching.','font-conversion-report.json lists every converted character and any glyph that could not be converted.','The Geyser custom item mappings are supplied separately in the conversion bundle, not inside this .mcpack.','','ANIMATION LIMITATIONS:','- Valid Java block animation frame grids with valid frame indices and no interpolation are converted.','- Java per-frame timing is represented by expanding Bedrock frame indices using a common ticks-per-frame value.','- Animated item textures are split into individual PNG frames and registered in the item atlas; item_animation_manifest.json preserves frame order and timing, but the Bedrock flipbook system animates block textures, not item atlas entries.\n- Interpolated animations and invalid frame layouts remain manual-review cases.','','ITEM MAPPING NOTES:','- Geyser-Mappings-Template.json contains Geyser v2 definition mappings for supported static Java 26.3 item definitions, plus legacy mappings for older custom_model_data overrides.','- Dynamic 26.3 item model trees and namespaced custom item models without a detectable base Java item require manual mapping.','','OTHER LIMITATIONS:','- This export does not convert Java model geometry or modern item model definitions.','- Atlas entries do not automatically replace vanilla textures or create custom Geyser items.','- Configure Geyser custom item mappings separately.','- Java server/plugin text references and custom glyph IDs are not changed by this Bedrock export.','','See conversion-report.json and Animation-Analysis.json for conversion results and limitations.'].join('\n'));
+ return {blob:await out.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}}),count:report.length,animationCount:convertedAnimations.length,itemAnimationCount:extractedItemAnimations.length,itemMappingCount:generatedItemMappings.length,fontGlyphCount:fontResult.mappings.length,fontFailureCount:fontResult.failures.length,fontSheets:fontResult.sheets,geyserMappings,generatedItemMappings,itemMappingIssues:mappingIssues};
 }
 function iconChatCodesText(){
  const lines=['ICON CHAT CODES','Resource pack: '+(sourceFile?.name||'Unknown'),'','Copy the character after "Paste in chat:" and paste it into Minecraft chat.','Use the remapped ID when updating server/plugin text references.',''];
