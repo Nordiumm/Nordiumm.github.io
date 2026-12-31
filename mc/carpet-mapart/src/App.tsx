@@ -31,19 +31,10 @@ export default function App() {
     })).filter(color => color.count > 0);
   }, [project]);
 
-  const materialTotals = useMemo(() => {
-    const totalCarpets = counts.reduce((total, color) => total + color.count, 0);
-    // Each colour is a separate item, so partial stacks of different colours cannot combine.
-    const inventoryStacks = counts.reduce((total, color) => total + Math.ceil(color.count / 64), 0);
-    return { totalCarpets, inventoryStacks };
-  }, [counts]);
-
   async function copyMaterialList() {
     if (!project || counts.length === 0) return;
     const lines = [
       "Carpet material list",
-      `Total: ${materialTotals.totalCarpets.toLocaleString("en-US")} carpets`,
-      `Inventory: ${materialTotals.inventoryStacks} stacks`,
       "",
       ...counts.map(color => {
         const stacks = Math.floor(color.count / 64);
@@ -316,10 +307,6 @@ export default function App() {
                 <button className="copy-materials" type="button" onClick={copyMaterialList}>
                   {materialsCopied ? "Copied" : "Copy list"}
                 </button>
-              </div>
-              <div className="material-summary">
-                <div><span>Total carpets</span><strong>{materialTotals.totalCarpets.toLocaleString("en-US")}</strong></div>
-                <div><span>Inventory stacks</span><strong>{materialTotals.inventoryStacks.toLocaleString("en-US")}</strong></div>
               </div>
               <div className="material-list">
                 {counts.map(color => {
