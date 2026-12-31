@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#111315"><meta name="description" content="Format and clean up Luau code in your browser."><title>Luau Formatter · Roblox</title><link rel="stylesheet" href="/tools.css">
+<style>
+.editor-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.editor{display:flex;flex-direction:column;gap:8px;min-width:0}.editor label{color:#bdc4cb;font-size:11px}.editor textarea{width:100%;min-height:360px;resize:vertical;padding:12px;color:#d7e0e7;background:#0e1113;border:1px solid #343a40;border-radius:4px;outline:none;font:11px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace;tab-size:4;white-space:pre;}.editor textarea:focus{border-color:#91a8bb}.format-options{display:flex;gap:14px;flex-wrap:wrap;margin:0 0 14px;color:#bdc4cb;font-size:11px}.format-options label{display:flex;align-items:center;gap:6px}.status{min-height:16px;margin-top:10px;color:#929ba4;font-size:10px}
+@media(max-width:700px){.editor-grid{grid-template-columns:1fr}.editor textarea{min-height:240px}}
+</style></head>
+<body><main class="shell"><div class="topline"><a class="back" href="/rblx/">← Roblox tools</a></div>
+<header class="tool-header"><h1>Luau Formatter</h1><p class="intro" style="padding:0"><span style="color:#a7afb7;font-size:13px;line-height:1.7">Clean up Luau indentation and whitespace directly in your browser.</span></p></header>
+<section class="tool-panel">
+<div class="format-options"><label>Indentation <select id="indent"><option value="4">4 spaces</option><option value="2">2 spaces</option><option value="tab">Tabs</option></select></label><label><input id="trimLines" type="checkbox" checked> Trim trailing whitespace</label><label><input id="collapseBlank" type="checkbox"> Collapse repeated blank lines</label></div>
+<div class="actions" style="margin:0 0 14px"><button class="button" id="formatButton" type="button">Format Luau</button><button class="button secondary" id="copyButton" type="button">Copy output</button><button class="button secondary" id="clearButton" type="button">Clear</button></div>
+<div class="editor-grid"><div class="editor"><label for="input">Input</label><textarea id="input" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Paste Luau code here..."></textarea></div><div class="editor"><label for="output">Formatted output</label><textarea id="output" spellcheck="false" readonly placeholder="Formatted code will appear here..."></textarea></div></div>
+<p class="status" id="status" role="status">Formatting runs locally. This formatter adjusts indentation and whitespace; it does not rewrite or validate Luau syntax.</p>
+</section></main>
+<script>
+const input=document.getElementById("input"),output=document.getElementById("output"),status=document.getElementById("status");
+function visibleCode(line){let out="",quote="",longLevel=0,escaped=false;for(let i=0;i<line.length;i++){const c=line[i],next=line[i+1];if(longLevel){if(c==="]"&&line.slice(i,i+longLevel+2)==="]"+ "=".repeat(longLevel)+"]"){i+=longLevel+1;longLevel=0}continue}if(quote){if(escaped){escaped=false;continue}if(c==="\\"){escaped=true;continue}if(c===quote)quote="";continue}if(c==="'"||c=='"'){quote=c;continue}if(c==="[" ){const m=line.slice(i).match(/^\[(=*)\[/);if(m){longLevel=m[1].length;i+=m[0].length-1;continue}}if(c==="-"&&next==="-"){break}out+=c}return out.trim()}
+function formatCode(source){const lines=source.replace(/\r\n?/g,"\n").split("\n"),indentChoice=document.getElementById("indent").value,unit=indentChoice==="tab"?"\t":" ".repeat(Number(indentChoice)),trim=document.getElementById("trimLines").checked,collapse=document.getElementById("collapseBlank").checked;let depth=0,inLongComment=false,lastBlank=false;const result=[];
+for(let raw of lines){let line=trim?raw.trimEnd():raw;const stripped=line.trim();if(!stripped){if(!collapse||!lastBlank)result.push("");lastBlank=true;continue}lastBlank=false;let code=stripped;let startsClose=/^(end\b|until\b|else\b|elseif\b)/.test(code);if(startsClose)depth=Math.max(0,depth-1);result.push(unit.repeat(depth)+stripped);
+let scan=visibleCode(stripped);if(inLongComment){if(scan.includes("]]"))inLongComment=false;continue}if(/^--\[\[/.test(stripped)){if(!stripped.includes("]]"))inLongComment=true;continue}
+const opens=(scan.match(/\b(function|then|do|repeat)\b/g)||[]).length;const closes=(scan.match(/\bend\b|\buntil\b/g)||[]).length;let delta=opens-closes;if(startsClose)delta++;depth=Math.max(0,depth+delta);
+}
+return result.join("\n").replace(/\n+$/,"")+(source.endsWith("\n")?"\n":"")}
+document.getElementById("formatButton").addEventListener("click",()=>{if(!input.value.trim()){output.value="";status.textContent="Paste some Luau code first.";return}output.value=formatCode(input.value);status.textContent="Formatting complete. Review the result before using it in Studio."});
+document.getElementById("copyButton").addEventListener("click",async()=>{if(!output.value){status.textContent="There is no formatted output to copy.";return}try{await navigator.clipboard.writeText(output.value);status.textContent="Copied formatted code."}catch{status.textContent="Clipboard access is unavailable in this browser."}});
+document.getElementById("clearButton").addEventListener("click",()=>{input.value="";output.value="";status.textContent="Cleared."});
+</script></body></html>
