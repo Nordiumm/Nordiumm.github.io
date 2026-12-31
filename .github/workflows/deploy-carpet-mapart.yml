@@ -35,6 +35,7 @@ jobs:
       - name: Build
         working-directory: mc/carpet-mapart
         run: npm run build
+      # Keep one Pages artifact per workflow run; reruns can leave duplicate artifacts behind.
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
