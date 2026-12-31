@@ -51,7 +51,8 @@ h1 { margin: 9px 0 7px; font-size: clamp(28px, 4vw, 38px); line-height: 1.1; let
   width: 35px;
   min-width: 35px;
   height: 35px;
-  padding: 0 8px;
+  padding: 0;
+  text-align: center;
   -moz-appearance: textfield;
   appearance: textfield;
 }
