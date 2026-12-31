@@ -265,6 +265,26 @@ export default function App() {
               ))}
             </div>
           </div>
+          {project && (
+            <div className="materials-section">
+              <div className="palette-title"><h3>Material calculator</h3><span>CARPETS NEEDED</span></div>
+              <div className="material-list">
+                {counts.map(color => {
+                  const stacks = Math.floor(color.count / 64);
+                  const remainder = color.count % 64;
+                  return (
+                    <div className="material-row" key={color.id}>
+                      <div className="material-name"><i style={{ backgroundColor: color.hex }} /><strong>{color.name} carpet</strong></div>
+                      <div className="material-amount">
+                        <strong>{color.count.toLocaleString("en-US")}</strong>
+                        <span>{stacks} {stacks === 1 ? "stack" : "stacks"} &amp; {remainder}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </section>
       </section>
 
