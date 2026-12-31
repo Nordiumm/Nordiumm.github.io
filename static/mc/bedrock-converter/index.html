@@ -105,7 +105,8 @@ async function analyzeTextures(){
     const blob=await entry.async('blob');
     const bitmap=await createImageBitmap(blob);
     result.width=bitmap.width;result.height=bitmap.height;result.readable=true;bitmap.close();
-    const fontGrids=item.providers.filter(p=>p.gridWidth>0&&p.gridHeight>0);\n    result.divisible=fontGrids.length===0||fontGrids.every(p=>result.width%p.gridWidth===0&&result.height%p.gridHeight===0);
+    const fontGrids=item.providers.filter(p=>p.gridWidth>0&&p.gridHeight>0);
+    result.divisible=fontGrids.length===0||fontGrids.every(p=>result.width%p.gridWidth===0&&result.height%p.gridHeight===0);
    }catch(e){result.error=e.message}
   }
   textureAnalysis.push(result);
