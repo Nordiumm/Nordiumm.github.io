@@ -1,6 +1,7 @@
 import { ChangeEvent, KeyboardEvent, useMemo, useRef, useState } from "react";
 import { CARPET_PALETTE, convertPixels } from "./engine/palette";
 import { exportLitematic } from "./engine/litematic";
+import { createZip } from "./engine/zip";
 
 type Project = { pixels: Uint8Array; sourceImageData: ImageData; width: number; height: number; sourceName: string };
 
@@ -120,18 +121,61 @@ export default function App() {
     });
   }
 
+  function downloadBlob(blob: Blob, filename: string) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function downloadIndividualMaps() {
+    if (!project) return;
+    setBusy(true);
+    setError("");
+    try {
+      const files: { name: string; data: Blob }[] = [];
+      const safeName = projectName.trim().replace(/[^a-z0-9-_]+/gi, "-").replace(/^-+|-+$/g, "") || "carpet-map-art";
+      const columns = Math.ceil(project.width / 128);
+      const rows = Math.ceil(project.height / 128);
+
+      for (let mapY = 0; mapY < rows; mapY++) {
+        for (let mapX = 0; mapX < columns; mapX++) {
+          const tile = new Uint8Array(128 * 128);
+          for (let y = 0; y < 128; y++) {
+            for (let x = 0; x < 128; x++) {
+              const sourceX = mapX * 128 + x;
+              const sourceY = mapY * 128 + y;
+              tile[y * 128 + x] = sourceX < project.width && sourceY < project.height
+                ? project.pixels[sourceY * project.width + sourceX]
+                : 0;
+            }
+          }
+          const mapName = `Map-${mapX + 1}-${mapY + 1}`;
+          files.push({
+            name: `${safeName}/${mapName}.litematic`,
+            data: await exportLitematic(tile, 128, 128, `${projectName} - ${mapName}`)
+          });
+        }
+      }
+
+      const archive = await createZip(files);
+      downloadBlob(archive, `${safeName}-individual-maps.zip`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Individual map export failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
   async function download() {
     if (!project) return;
     setBusy(true);
     setError("");
     try {
       const blob = await exportLitematic(project.pixels, project.width, project.height, projectName);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `${projectName.trim().replace(/[^a-z0-9-_]+/gi, "-") || "carpet-map-art"}.litematic`;
-      link.click();
-      URL.revokeObjectURL(url);
+      const safeName = projectName.trim().replace(/[^a-z0-9-_]+/gi, "-").replace(/^-+|-+$/g, "") || "carpet-map-art";
+      downloadBlob(blob, `${safeName}.litematic`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Export failed.");
     } finally {
@@ -186,7 +230,11 @@ export default function App() {
           <button className="primary" disabled={!project || busy} onClick={download}>
             {busy ? "Creating schematic…" : "Export .litematic"}
             <span>↗</span>
+          </button>          <button className="secondary-export" disabled={!project || busy} onClick={downloadIndividualMaps}>
+            {busy ? "Preparing export…" : "Export individual maps (.zip)"}
+            <span>↗</span>
           </button>
+          <p className="hint export-hint">Creates one 128 × 128 schematic per map, grouped in a ZIP folder.</p>
           {error && <p className="error">{error}</p>}
           <p className="privacy">Images are processed locally in your browser. Nothing is uploaded.</p>
         </aside>
