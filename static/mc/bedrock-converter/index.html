@@ -443,7 +443,7 @@ async function loadPack(file){
   document.getElementById('glyph-count').textContent=glyphs.length;
   document.getElementById('duplicate-count').textContent=dupes.size;
   results.hidden=false;document.getElementById('mapping-output').hidden=true;
-  buildRemappingPlan(true);
+  await buildRemappingPlan(true);
   setStatus('Loaded '+file.name+'. Found '+fontFiles.length+' font JSON file(s), '+modelFiles.length+' model JSON file(s), '+glyphs.length+' bitmap glyph cell(s), and '+textureAnalysis.length+' referenced texture(s). Automatically prepared '+mapping.length+' private-use glyph mapping(s).','good');
  }catch(e){sourcePack=null;setStatus('Could not read this ZIP file: '+e.message,'error')}
 }
@@ -562,14 +562,15 @@ async function extractAnimatedItemFrames(item,namespace,relative,atlasPrefix,out
 
 async function createBedrockFontSheets(out){
  const sourceGlyphs=glyphs.filter(g=>g.font==='assets/minecraft/font/default.json');
- const failures=[],mappings=[],pages=new Map(),bitmapCache=new Map(),seen=new Set();
- if(sourceGlyphs.length&&!mapping.length)buildRemappingPlan(true);
- const remappedCodepoints=new Map(mapping.map(item=>[item.font+'|'+item.codepoint,item.newCodepoint]));
+ const failures=[],mappings=[],pages=new Map(),bitmapCache=new Map(),seen=new Set(),duplicateCodes=[];
+ await buildRemappingPlan(true);
+ const mappedBySource=new Map(mapping.map(item=>[item.font+'|'+item.codepoint,item]));
  for(const glyph of sourceGlyphs){
-  const mappedCodepoint=remappedCodepoints.get(glyph.font+'|'+glyph.codepoint)??glyph.codepoint;
-  if(seen.has(mappedCodepoint)){failures.push({character:glyph.character,source_codepoint:'U+'+hex(glyph.codepoint),bedrock_codepoint:'U+'+hex(mappedCodepoint),reason:'Duplicate destination character; only the first provider occurrence is used.'});continue}
+  const mapped=mappedBySource.get(glyph.font+'|'+glyph.codepoint);
+  if(!mapped){failures.push({character:glyph.character,source_codepoint:'U+'+hex(glyph.codepoint),reason:'Could not determine a valid bitmap size or destination page.'});continue}
+  const mappedCodepoint=mapped.newCodepoint;
+  if(seen.has(mappedCodepoint)){duplicateCodes.push({source_codepoint:'U+'+hex(glyph.codepoint),bedrock_codepoint:'U+'+hex(mappedCodepoint),reason:'Duplicate destination codepoint; only the first glyph is used.'});continue}
   seen.add(mappedCodepoint);
-  if(!glyph.provider){failures.push({character:glyph.character,source_codepoint:'U+'+hex(glyph.codepoint),bedrock_codepoint:'U+'+hex(mappedCodepoint),reason:'Bitmap provider has no texture file.'});continue}
   const zipPath=textureZipPath(glyph.provider),entry=sourcePack.file(zipPath);
   if(!entry){failures.push({character:glyph.character,source_codepoint:'U+'+hex(glyph.codepoint),bedrock_codepoint:'U+'+hex(mappedCodepoint),texture:glyph.provider,reason:'Referenced bitmap texture is missing.'});continue}
   try{
@@ -578,26 +579,28 @@ async function createBedrockFontSheets(out){
    if(!glyph.width||!glyph.height||bitmap.width%glyph.width!==0||bitmap.height%glyph.height!==0){failures.push({character:glyph.character,source_codepoint:'U+'+hex(glyph.codepoint),bedrock_codepoint:'U+'+hex(mappedCodepoint),texture:glyph.provider,reason:'Texture dimensions do not divide evenly into the bitmap provider grid.'});continue}
    const cellWidth=bitmap.width/glyph.width,cellHeight=bitmap.height/glyph.height;
    if(!cellWidth||!cellHeight||glyph.column>=glyph.width||glyph.row>=glyph.height){failures.push({character:glyph.character,source_codepoint:'U+'+hex(glyph.codepoint),bedrock_codepoint:'U+'+hex(mappedCodepoint),texture:glyph.provider,reason:'Invalid bitmap cell coordinates.'});continue}
-   const page=mappedCodepoint>>8;
+   const page=mapped.pageStart>>8;
    if(!pages.has(page))pages.set(page,[]);
-   pages.get(page).push({glyph,codepoint:mappedCodepoint,bitmap,cellWidth,cellHeight,sx:glyph.column*cellWidth,sy:glyph.row*cellHeight});
+   pages.get(page).push({glyph,codepoint:mappedCodepoint,bitmap,cellWidth,cellHeight,longest:Math.max(cellWidth,cellHeight),sx:glyph.column*cellWidth,sy:glyph.row*cellHeight});
   }catch(e){failures.push({character:glyph.character,source_codepoint:'U+'+hex(glyph.codepoint),bedrock_codepoint:'U+'+hex(mappedCodepoint),texture:glyph.provider,reason:'Could not decode bitmap texture: '+e.message})}
  }
  const sheets=[];
  for(const [page,entries] of pages){
-  const cellSize=Math.max(1,...entries.map(item=>Math.max(item.cellWidth,item.cellHeight)));
+  const cellSize=page===0xF0?64:page===0xF1?128:256;
   const sheetSize=cellSize*16;
-  if(sheetSize>16384){for(const item of entries)failures.push({character:item.glyph.character,source_codepoint:'U+'+hex(item.glyph.codepoint),bedrock_codepoint:'U+'+hex(item.codepoint),texture:item.glyph.provider,reason:'Required glyph sheet exceeds the browser canvas size limit.'});continue}
   const canvas=document.createElement('canvas');canvas.width=sheetSize;canvas.height=sheetSize;
   const context=canvas.getContext('2d');
   if(!context){for(const item of entries)failures.push({character:item.glyph.character,source_codepoint:'U+'+hex(item.glyph.codepoint),bedrock_codepoint:'U+'+hex(item.codepoint),reason:'Could not create a canvas for the glyph sheet.'});continue}
   for(const item of entries){
    const cell=item.codepoint&255,x=(cell%16)*cellSize,y=Math.floor(cell/16)*cellSize;
-   const scale=Math.min(cellSize*0.9/item.cellWidth,cellSize*0.9/item.cellHeight);
+   const scale=Math.min(1,cellSize/item.longest);
    const drawWidth=item.cellWidth*scale,drawHeight=item.cellHeight*scale;
    const dx=x+(cellSize-drawWidth)/2,dy=y+(cellSize-drawHeight)/2;
    context.drawImage(item.bitmap,item.sx,item.sy,item.cellWidth,item.cellHeight,dx,dy,drawWidth,drawHeight);
-   mappings.push({character:item.glyph.character,source_codepoint:'U+'+hex(item.glyph.codepoint),bedrock_codepoint:'U+'+hex(item.codepoint),texture:item.glyph.provider,source_cell:item.glyph.cell,sheet:'font/glyph_'+page.toString(16).toUpperCase().padStart(2,'0')+'.png',sheet_cell:(cell%16)+','+Math.floor(cell/16),source_size:item.cellWidth+'x'+item.cellHeight,cell_size:cellSize+'x'+cellSize,scale:Number(scale.toFixed(3))});
+   const scaledDown=item.longest>256;
+   const record={character:item.glyph.character,source_codepoint:'U+'+hex(item.glyph.codepoint),bedrock_codepoint:'U+'+hex(item.codepoint),texture:item.glyph.provider,source_cell:item.glyph.cell,sheet:'font/glyph_'+page.toString(16).toUpperCase().padStart(2,'0')+'.png',sheet_cell:(cell%16)+','+Math.floor(cell/16),source_size:item.cellWidth+'x'+item.cellHeight,cell_size:cellSize+'x'+cellSize,scale:Number(scale.toFixed(4)),scaled_down:scaledDown};
+   mappings.push(record);
+   if(scaledDown)failures.push({character:item.glyph.character,source_codepoint:record.source_codepoint,bedrock_codepoint:record.bedrock_codepoint,texture:item.glyph.provider,source_size:record.source_size,scale:record.scale,reason:'Glyph exceeds 256px; scaled down proportionally to fit the 256px cell.'});
   }
   const blob=await new Promise((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(new Error('Could not encode glyph sheet PNG.')),'image/png'));
   const sheetName='font/glyph_'+page.toString(16).toUpperCase().padStart(2,'0')+'.png';
@@ -605,7 +608,7 @@ async function createBedrockFontSheets(out){
   sheets.push({path:sheetName,page:'U+'+hex(page<<8),width:sheetSize,height:sheetSize,cell_size:cellSize,columns:16,rows:16,glyphs:entries.length});
  }
  for(const bitmap of bitmapCache.values())bitmap.close();
- return {sheets,mappings,failures,sourceGlyphCount:sourceGlyphs.length};
+ return {sheets,mappings,failures,duplicateCodes,sourceGlyphCount:sourceGlyphs.length};
 }
 async function createBedrockPackBlob(){
  const readable=textureAnalysis.filter(item=>item.readable);
@@ -701,6 +704,7 @@ function iconChatCodesText(){
  return lines.join('\n');
 }
 async function createJavaPackBlob(){
+ await buildRemappingPlan(true);
  const zip=await JSZip.loadAsync(await sourceFile.arrayBuffer());
  if(mapping.length){
   const byFont=new Map();
@@ -747,26 +751,50 @@ document.getElementById('download-all').addEventListener('click',async()=>{
  }catch(e){setStatus('Could not create the conversion ZIP: '+e.message,'error')}
 });
 
-function buildRemappingPlan(silent=false){
+async function buildRemappingPlan(silent=false){
  if(!sourcePack||!glyphs.length){mapping=[];document.getElementById('mapping-output').hidden=true;if(!silent)setStatus('Load a pack containing Java bitmap font providers first.','error');return}
- const raw=document.getElementById('start-codepoint').value.trim().replace(/^U\+/i,'');
- if(!/^[0-9a-f]{4,6}$/i.test(raw)){if(!silent)setStatus('Enter a valid hexadecimal codepoint, such as F0000.','error');return}
- const start=parseInt(raw,16),scope=document.getElementById('scope').value;
- const candidates=glyphs.filter(g=>g.font==='assets/minecraft/font/default.json'&&(scope==='all'||isPrivateUse(g.codepoint)));
- const unique=new Map();for(const g of candidates){const key=g.font+'|'+g.codepoint;if(!unique.has(key))unique.set(key,g)}
- const ordered=[...unique.values()];
- if(!ordered.length){mapping=[];document.getElementById('mapping-output').hidden=true;if(!silent)setStatus('No glyphs matched the selected remapping scope. The Java export will be included unchanged.','');return}
- const end=start+ordered.length-1,ranges=[[0xE000,0xF8FF],[0xF0000,0xFFFFD],[0x100000,0x10FFFD]];
- if(!ranges.some(([a,b])=>start>=a&&end<=b)){if(!silent)setStatus('Choose a destination range fully inside one Unicode Private Use Area block, with enough room for every selected glyph.','error');return}
- if(document.getElementById('order').value==='sorted')ordered.sort((a,b)=>a.codepoint-b.codepoint||a.font.localeCompare(b.font));
- mapping=ordered.map((g,i)=>({...g,newCodepoint:start+i}));
+ const sourceGlyphs=glyphs.filter(g=>g.font==='assets/minecraft/font/default.json'&&g.codepoint>=0xE000);
+ const bitmapCache=new Map(),seenSource=new Set(),seenTargets=new Map(),nextMapping=[],duplicateCodes=[];
+ for(const glyph of sourceGlyphs){
+  if(seenSource.has(glyph.codepoint)){duplicateCodes.push({source_codepoint:'U+'+hex(glyph.codepoint),character:glyph.character,reason:'The source codepoint is defined more than once. Only the first occurrence is converted.'});continue}
+  seenSource.add(glyph.codepoint);
+  if(!glyph.provider)continue;
+  const zipPath=textureZipPath(glyph.provider),entry=sourcePack.file(zipPath);
+  if(!entry)continue;
+  try{
+   if(!bitmapCache.has(zipPath))bitmapCache.set(zipPath,await createImageBitmap(await entry.async('blob')));
+   const bitmap=bitmapCache.get(zipPath);
+   if(!glyph.width||!glyph.height||bitmap.width%glyph.width!==0||bitmap.height%glyph.height!==0)continue;
+   const cellWidth=bitmap.width/glyph.width,cellHeight=bitmap.height/glyph.height;
+   const longest=Math.max(cellWidth,cellHeight);
+   const pageStart=longest<=64?0xF000:longest<=128?0xF100:0xF200;
+   const newCodepoint=pageStart+(glyph.codepoint-0xE000);
+   if(seenTargets.has(newCodepoint)){
+    duplicateCodes.push({source_codepoint:'U+'+hex(glyph.codepoint),bedrock_codepoint:'U+'+hex(newCodepoint),character:glyph.character,reason:'This automatic destination codepoint is already assigned to '+seenTargets.get(newCodepoint)+'.'});
+    continue;
+   }
+   seenTargets.set(newCodepoint,'U+'+hex(glyph.codepoint));
+   nextMapping.push({...glyph,newCodepoint,cellWidth,cellHeight,longest,pageStart});
+  }catch(e){duplicateCodes.push({source_codepoint:'U+'+hex(glyph.codepoint),character:glyph.character,reason:'Could not inspect bitmap dimensions: '+e.message})}
+ }
+ for(const bitmap of bitmapCache.values())bitmap.close();
+ mapping=nextMapping;
  const body=document.getElementById('mapping-rows');body.replaceChildren();
- for(const item of mapping.slice(0,250)){const tr=document.createElement('tr');for(const value of [item.font,'U+'+hex(item.codepoint),'U+'+hex(item.newCodepoint),item.cell]){const td=document.createElement('td');td.textContent=value;tr.appendChild(td)}body.appendChild(tr)}
- document.getElementById('mapping-output').hidden=false;
- document.getElementById('mapping-note').textContent='Showing '+Math.min(mapping.length,250)+' of '+mapping.length+' mappings. The remapped Java ZIP rewrites matching characters in assets/minecraft/font/default.json. Icon-Chat-Codes.txt lists each remapped ID and its pasteable character. Server-side text/config references must also be updated.';
- if(!silent)setStatus('Built '+mapping.length+' glyph mapping(s).','good');
+ for(const item of mapping.slice(0,250)){
+  const page=item.longest<=64?'F0 (64px)':item.longest<=128?'F1 (128px)':'F2 (256px)';
+  const tr=document.createElement('tr');
+  for(const value of [item.font,'U+'+hex(item.codepoint),'U+'+hex(item.newCodepoint),item.cell+' · '+item.cellWidth+'×'+item.cellHeight+' px · '+page]){
+   const td=document.createElement('td');td.textContent=value;tr.appendChild(td)
+  }
+  body.appendChild(tr)
+ }
+ document.getElementById('mapping-output').hidden=!mapping.length;
+ document.getElementById('duplicate-count').textContent=duplicateCodes.length;
+ document.getElementById('mapping-note').textContent='Showing '+Math.min(mapping.length,250)+' of '+mapping.length+' automatic mappings. Page is selected from the longest side of each source glyph: F0 ≤64px, F1 ≤128px, F2 ≤256px. '+duplicateCodes.length+' duplicate or unreadable code issue(s) are listed in font-conversion-report.json. Glyphs over 256px are scaled down proportionally during export.';
+ if(!silent)setStatus('Prepared '+mapping.length+' automatic glyph mapping(s), with '+duplicateCodes.length+' duplicate or inspection issue(s).','good');
+ return {duplicateCodes};
 }
-document.getElementById('remap').addEventListener('click',()=>buildRemappingPlan(false));
+document.getElementById('remap').addEventListener('click',async()=>await buildRemappingPlan(false));
 document.getElementById('download-java').addEventListener('click',async()=>{
  if(!sourceFile){setStatus('Load a resource pack first.','error');return}
  try{setStatus('Building remapped Java resource pack…');const blob=await createJavaPackBlob();const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=(sourceFile.name.replace(/\.[^.]+$/,'')||'Resource-Pack')+'-Remapped-Java.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);setStatus(mapping.length?'Remapped Java pack exported. Update server/plugin text references using glyph-remapping-plan.json.':'No eligible private-use glyphs were found; exported the Java pack unchanged with an empty remapping manifest.','good')}
