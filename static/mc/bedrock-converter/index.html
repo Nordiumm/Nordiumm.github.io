@@ -208,7 +208,7 @@ document.getElementById('download-bedrock').addEventListener('click',async()=>{
    const entry=sourcePack.file(item.zipPath);
    if(!entry)continue;
    out.file(destination,await entry.async('uint8array'));
-   textureData[atlasKey]={textures:bedrockTexture};
+   textureData[atlasKey]={textures:[bedrockTexture]};
    report.push({java_resource:item.resource,source_path:item.zipPath,bedrock_texture:bedrockTexture,atlas_key:atlasKey,width:item.width,height:item.height,referenced_by:[...new Set(item.sources)]});
   }
   if(!report.length){setStatus('No supported texture paths could be packaged.','error');return}
