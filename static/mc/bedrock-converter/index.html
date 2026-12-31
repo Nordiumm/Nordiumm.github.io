@@ -6,7 +6,7 @@
 <title>Bedrock Pack Converter</title><link rel="stylesheet" href="/tools.css">
 <style>
 .upload{display:flex;align-items:center;justify-content:center;min-height:130px;padding:22px;border:1px dashed #56616b;border-radius:4px;background:#14181b;text-align:center;cursor:pointer}.upload:hover{border-color:#91a8bb}.upload input{position:absolute;width:1px;height:1px;opacity:0}.upload strong{display:block;font-size:13px}.upload span{display:block;margin-top:7px;color:var(--muted);font-size:11px}.status{margin-top:12px;padding:11px 12px;border:1px solid var(--line);border-radius:4px;color:#cbd3da;background:#14181b;font-size:11px;line-height:1.6}.status.error{border-color:#754b4b;color:#e5baba}.status.good{border-color:#45634f;color:#c0ddc8}.table-wrap{overflow:auto;margin-top:12px;border:1px solid var(--line);border-radius:4px}table{width:100%;border-collapse:collapse;font-size:11px;text-align:left}th,td{padding:10px 12px;border-bottom:1px solid var(--line-soft);white-space:nowrap}th{color:#aeb9c2;background:#15191c;font-weight:600}td{color:#d8dde2}tr:last-child td{border-bottom:0}.muted{color:var(--muted)}.field select{height:38px;padding:0 10px;color:#edf0f2;background:#121518;border:1px solid #3b434a;border-radius:4px;font:inherit}.section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:22px 0 10px}.section-head h2{margin:0;color:#bdc4cb;font-size:12px}.small-button{min-height:30px;padding:0 10px;font-size:10px}.stat-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}.stat{padding:12px;background:#14181b;border:1px solid var(--line-soft);border-radius:4px}.stat strong{display:block;font-size:18px;font-variant-numeric:tabular-nums}.stat span{display:block;margin-top:4px;color:var(--muted);font-size:10px}@media(max-width:620px){.stat-grid{grid-template-columns:1fr 1fr}}
- .analysis-layout{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(420px,.92fr);align-items:start;gap:14px}.main-analysis{min-width:0}.texture-sidebar{position:sticky;top:14px;min-width:0;padding:12px;background:#14181b;border:1px solid var(--line);border-radius:4px}.texture-sidebar .section-head{margin-top:0;align-items:flex-start;flex-wrap:wrap}.texture-sidebar .section-head .actions{display:flex;flex-wrap:wrap;gap:6px}.texture-sidebar .table-wrap{max-height:680px;overflow:auto}.texture-sidebar table{min-width:650px}.texture-sidebar .stat-grid{grid-template-columns:repeat(3,minmax(0,1fr))}@media(max-width:980px){.analysis-layout{grid-template-columns:minmax(0,1fr)}.texture-sidebar{position:static}.texture-sidebar .table-wrap{max-height:480px}}@media(max-width:620px){.texture-sidebar .stat-grid{grid-template-columns:1fr 1fr}}
+ .analysis-layout{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(420px,.92fr);align-items:start;gap:14px}.main-analysis{min-width:0}.texture-sidebar{position:sticky;top:14px;min-width:0;padding:12px;background:#14181b;border:1px solid var(--line);border-radius:4px}.texture-sidebar .section-head{margin-top:0;align-items:flex-start;flex-wrap:wrap}.texture-sidebar .section-head .actions{display:flex;flex-wrap:wrap;gap:6px}.texture-sidebar .table-wrap{max-height:680px;overflow:auto}.texture-sidebar table{min-width:650px}.texture-sidebar .stat-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.model-status{font-weight:600}.model-status.good{color:#c0ddc8}.model-status.warn{color:#e5cfaa}.model-status.bad{color:#e5baba}.model-findings{white-space:normal;min-width:220px;max-width:360px;line-height:1.5}@media(max-width:980px){.analysis-layout{grid-template-columns:minmax(0,1fr)}.texture-sidebar{position:static}.texture-sidebar .table-wrap{max-height:480px}}@media(max-width:620px){.texture-sidebar .stat-grid{grid-template-columns:1fr 1fr}}
 </style>
 </head>
 <body>
@@ -54,6 +54,16 @@
 </div>
 <div class="table-wrap"><table><thead><tr><th>Texture resource</th><th>Image size</th><th>Referenced by</th><th>Grid</th><th>File status</th></tr></thead><tbody id="texture-rows"></tbody></table></div>
 <p class="note" id="texture-note"></p><p class="note">Bedrock export packages readable PNGs into a Bedrock resource pack, creates a manifest and registers texture atlas entries. It does not convert Java item geometry or bitmap-font rendering yet.</p>
+<div id="model-output" hidden>
+ <div class="section-head"><h2>Model compatibility</h2><div class="actions"><button class="button secondary small-button" id="download-model-report">Export model report</button></div></div>
+ <div class="stat-grid">
+  <div class="stat"><strong id="model-count">0</strong><span>Models scanned</span></div>
+  <div class="stat"><strong id="model-simple">0</strong><span>Simple candidates</span></div>
+  <div class="stat"><strong id="model-review">0</strong><span>Need manual review</span></div>
+ </div>
+ <div class="table-wrap"><table><thead><tr><th>Model</th><th>Parent</th><th>Geometry</th><th>Overrides</th><th>Status</th><th>Findings</th></tr></thead><tbody id="model-rows"></tbody></table></div>
+ <p class="note" id="model-note"></p>
+</div>
 </div>
 </aside>
 </div>
@@ -68,7 +78,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 const fileInput=document.getElementById('pack-file'),drop=document.getElementById('drop-zone'),statusEl=document.getElementById('status'),results=document.getElementById('results');
-let sourcePack=null, glyphs=[], mapping=[], sourceFile=null, textureProviders=[], textureAnalysis=[];
+let sourcePack=null, glyphs=[], mapping=[], sourceFile=null, textureProviders=[], textureAnalysis=[], modelAnalysis=[];
 const setStatus=(message,type='')=>{statusEl.className='status '+type;statusEl.textContent=message};
 function hex(cp){return cp.toString(16).toUpperCase().padStart(cp<=0xFFFF?4:5,'0')}
 function isPrivateUse(cp){return cp>=0xE000&&cp<=0xF8FF||cp>=0xF0000&&cp<=0xFFFFD||cp>=0x100000&&cp<=0x10FFFD}
@@ -134,6 +144,81 @@ async function analyzeTextures(){
  document.getElementById('texture-output').hidden=false;
  document.getElementById('texture-note').textContent='Scans both bitmap font providers and Java item model texture references. Model textures are resolved through their namespace and textures/ folder; model textures do not have a bitmap glyph grid. This is asset discovery only, not Bedrock conversion.';
 }
+
+const knownVanillaParents=new Set(['builtin/generated','builtin/entity','item/generated','item/handheld','item/handheld_rod','item/handheld_mace','block/cube','block/cube_all','block/cube_column','block/cube_bottom_top','block/cube_top','block/cross','block/tinted_cross','block/orientable','block/orientable_with_bottom','block/cube_directional','block/cube_mirrored','block/cube_mirrored_all','block/cube_column_horizontal','block/cube_column_horizontal_top','block/cube_column_horizontal_side','block/cube_column_horizontal_bottom','block/cube_column_horizontal_top']);
+function modelParentPath(parent,namespace){
+ const parts=String(parent||'').split(':');
+ return 'assets/'+(parts.length>1?parts[0]:namespace)+'/models/'+(parts.length>1?parts.slice(1).join(':'):parts[0])+'.json';
+}
+async function analyzeModels(paths){
+ modelAnalysis=[];
+ const docs=new Map();
+ for(const path of paths){
+  try{docs.set(path,JSON.parse(await sourcePack.file(path).async('string')))}
+  catch(e){modelAnalysis.push({path,parent:'—',elements:0,faces:0,overrides:0,status:'Invalid JSON',level:'bad',findings:['Model JSON could not be parsed: '+e.message]})}
+ }
+ const knownKeys=new Set(['parent','textures','elements','display','overrides','gui_light','ambientocclusion','credit','loader','render_type']);
+ for(const [path,json] of docs){
+  const namespace=path.split('/')[1],parent=typeof json.parent==='string'?json.parent:'';
+  const elements=Array.isArray(json.elements)?json.elements.length:0;
+  const faces=(json.elements||[]).reduce((sum,element)=>sum+Object.keys(element.faces||{}).length,0);
+  const overrides=Array.isArray(json.overrides)?json.overrides.length:0;
+  const findings=[];
+  let parentState='No parent';
+  if(parent){
+   const parentPath=modelParentPath(parent,namespace);
+   const parentParts=parent.split(':');
+   const parentNamespace=parentParts.length>1?parentParts[0]:'minecraft';
+   if(docs.has(parentPath)){parentState='Pack parent';}
+   else if(parentNamespace==='minecraft'&&knownVanillaParents.has(parentParts.slice(-1)[0].includes('/')?parentParts.slice(-1)[0]:parentParts.slice(1).join(':'))||parentNamespace==='minecraft'&&knownVanillaParents.has(parentParts.slice(1).join(':'))){parentState='Known vanilla parent';}
+   else if(parentNamespace==='minecraft'){parentState='External vanilla parent';findings.push('Parent is not included in this pack; its vanilla definition cannot be inspected here.')}
+   else{parentState='Missing custom parent';findings.push('Custom parent file was not found: '+parentPath)}
+  }
+  if(elements)findings.push(elements+' custom element(s) define Java geometry; geometry needs Bedrock-specific conversion.');
+  if(overrides)findings.push(overrides+' item override(s) detected; predicate-based Java overrides are not directly portable.');
+  if(json.display&&Object.keys(json.display).length)findings.push('Display transforms are present; Bedrock placement/rotation may need adjustment.');
+  if(json.gui_light)findings.push('Java gui_light setting: '+json.gui_light+'. Check Bedrock lighting visually.');
+  if(json.loader)findings.push('Custom model loader detected: '+json.loader+'. Loader-specific behaviour is not interpreted.');
+  if(json.render_type)findings.push('Java render_type setting is present: '+json.render_type+'.');
+  const unknown=Object.keys(json).filter(key=>!knownKeys.has(key));
+  if(unknown.length)findings.push('Unclassified model properties: '+unknown.join(', '));
+  const refs=Object.entries(json.textures||{}).filter(([,v])=>typeof v==='string'&&!v.startsWith('#')).map(([slot,v])=>slot+': '+v);
+  if(refs.length)findings.push(refs.length+' direct texture reference(s) found.');
+  const textureVars=Object.entries(json.textures||{}).filter(([,v])=>typeof v==='string'&&v.startsWith('#'));
+  for(const [slot,value] of textureVars){
+   let current=value,steps=0,seen=new Set(),resolved=false;
+   while(current&&current.startsWith('#')&&steps++<24&&!seen.has(current)){
+    seen.add(current);const next=json.textures?.[current.slice(1)];
+    if(typeof next!=='string')break;
+    current=next;
+   }
+   if(typeof current==='string'&&!current.startsWith('#'))resolved=true;
+   if(!resolved)findings.push('Texture variable '+slot+' ('+value+') could not be resolved in this model.');
+  }
+  if(parentState==='Missing custom parent'){}
+  else if(overrides||elements||unknown.length||json.loader||parentState==='External vanilla parent'){}
+  const simple=!elements&&!overrides&&!unknown.length&&!json.loader&&(parentState==='Known vanilla parent'||parentState==='No parent'||parentState==='Pack parent');
+  const status=parentState==='Missing custom parent'?'Missing parent':simple?'Simple candidate':'Manual review';
+  modelAnalysis.push({path,parent:parent||'—',parentState,elements,faces,overrides,status,level:status==='Simple candidate'?'good':status==='Missing parent'?'bad':'warn',findings:findings.length?findings:['No obvious structural blockers detected.'],textures:refs});
+ }
+ const counts={simple:modelAnalysis.filter(m=>m.status==='Simple candidate').length,review:modelAnalysis.filter(m=>m.status!=='Simple candidate').length};
+ document.getElementById('model-count').textContent=modelAnalysis.length;
+ document.getElementById('model-simple').textContent=counts.simple;
+ document.getElementById('model-review').textContent=counts.review;
+ const body=document.getElementById('model-rows');body.replaceChildren();
+ for(const item of modelAnalysis){
+  const tr=document.createElement('tr');
+  const cells=[item.path.replace(/^assets\//,''),item.parent,item.elements+' elements / '+item.faces+' faces',String(item.overrides),item.status,item.findings.join(' ')];
+  cells.forEach((value,index)=>{const td=document.createElement('td');td.textContent=value;if(index===4)td.className='model-status '+item.level;if(index===5)td.className='model-findings';tr.appendChild(td)});
+  body.appendChild(tr);
+ }
+ document.getElementById('model-output').hidden=false;
+ document.getElementById('model-note').textContent='Simple candidate means the model has no obvious custom geometry, overrides or unclassified properties based on this scan. It is not a guarantee of Bedrock compatibility. Parent chains, inherited vanilla behaviour, materials and in-game appearance still need validation.';
+}
+function modelReportPayload(){
+ return {format:'nordiumm-model-compatibility-v1',source_pack:sourceFile?.name||null,summary:{scanned:modelAnalysis.length,simple_candidates:modelAnalysis.filter(m=>m.status==='Simple candidate').length,manual_review:modelAnalysis.filter(m=>m.status!=='Simple candidate').length},models:modelAnalysis};
+}
+
 async function loadPack(file){
  if(!file)return;
  if(!window.JSZip){setStatus('ZIP reader failed to load. Check your connection and try again.','error');return}
@@ -141,7 +226,7 @@ async function loadPack(file){
  setStatus('Reading resource pack…');
  try{
   sourceFile=file;sourcePack=await JSZip.loadAsync(file);
-  glyphs=[];textureProviders=[];textureAnalysis=[];mapping=[];
+  glyphs=[];textureProviders=[];textureAnalysis=[];mapping=[];modelAnalysis=[];
   const fontFiles=Object.keys(sourcePack.files).filter(p=>/^assets\/[^/]+\/font\/.+\.json$/i.test(p)&&!sourcePack.files[p].dir);
   for(const path of fontFiles){
    try{
@@ -163,6 +248,7 @@ async function loadPack(file){
    }catch(e){console.warn('Could not parse item model',path,e)}
   }
   await analyzeTextures();
+  await analyzeModels(modelFiles);
   const seen=new Set(),dupes=new Set();
   for(const g of glyphs){if(seen.has(g.codepoint))dupes.add(g.codepoint);seen.add(g.codepoint)}
   document.getElementById('font-count').textContent=fontFiles.length;
@@ -321,8 +407,9 @@ document.getElementById('download-all').addEventListener('click',async()=>{
   bundle.file('Icon-Chat-Codes.txt',iconChatCodesText());
   bundle.file('Geyser-Mappings-Template.json',JSON.stringify({format_version:2,items:{},note:'Template only. Add valid Geyser custom item mappings for your server; this file is not ready-to-use mapping.'},null,2));
   bundle.file('Texture-Analysis.json',JSON.stringify({source_pack:sourceFile.name,textures:textureAnalysis.map(item=>({resource:item.resource,path:item.zipPath,found:item.exists,readable:item.readable,width:item.width,height:item.height,grid_divisible:item.divisible,referenced_by:item.sources}))},null,2));
+  bundle.file('Model-Compatibility-Report.json',JSON.stringify(modelReportPayload(),null,2));
   bundle.file('Conversion-Report.json',JSON.stringify({format:'nordiumm-conversion-bundle-v1',source_pack:sourceFile.name,bedrock_pack:bedrockFileName,java_pack:javaFileName,exported_bedrock_textures:bedrock.count,glyph_mappings:mapping.length,limitations:['The Bedrock pack currently packages readable PNG textures only.','Java item model geometry, item definitions and font rendering are not converted.','The Geyser mappings file is a template and requires server-specific configuration.','Server/plugin text references must be updated using Glyph-Mappings.json when glyphs are remapped.']},null,2));
-  bundle.file('README.txt',['Resource pack conversion bundle','',bedrockFileName+' — import this pack into Minecraft Bedrock.',javaFileName+' — Java resource pack with automatic private-use bitmap glyph remapping when eligible glyphs are found.','Icon-Chat-Codes.txt — remapped icon IDs and the actual characters to paste in chat.','Geyser-Mappings-Template.json — starting template only; it is not ready-to-use server configuration.','Glyph-Mappings.json — mapping plan for updating Java server/plugin text references.','Texture-Analysis.json and Conversion-Report.json — exported asset details and known limitations.','','This is a texture-focused Bedrock conversion. Java models, geometry, item definitions and bitmap font rendering are not converted yet.'].join('\n'));
+  bundle.file('README.txt',['Resource pack conversion bundle','',bedrockFileName+' — import this pack into Minecraft Bedrock.',javaFileName+' — Java resource pack with automatic private-use bitmap glyph remapping when eligible glyphs are found.','Icon-Chat-Codes.txt — remapped icon IDs and the actual characters to paste in chat.','Geyser-Mappings-Template.json — starting template only; it is not ready-to-use server configuration.','Glyph-Mappings.json — mapping plan for updating Java server/plugin text references.','Texture-Analysis.json, Model-Compatibility-Report.json and Conversion-Report.json — asset analysis and known limitations.','','This is a texture-focused Bedrock conversion. Java models, geometry, item definitions and bitmap font rendering are not converted yet.'].join('\n'));
   const blob=await bundle.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}});
   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=packBaseName+'-Conversion-Bundle.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   setStatus('Downloaded '+packBaseName+'-Conversion-Bundle.zip with the Bedrock pack, remapped Java ZIP, and icon chat-code text file.','good');
@@ -354,6 +441,11 @@ document.getElementById('download-java').addEventListener('click',async()=>{
  try{setStatus('Building remapped Java resource pack…');const blob=await createJavaPackBlob();const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=(sourceFile.name.replace(/\.[^.]+$/,'')||'Resource-Pack')+'-Remapped-Java.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);setStatus(mapping.length?'Remapped Java pack exported. Update server/plugin text references using glyph-remapping-plan.json.':'No eligible private-use glyphs were found; exported the Java pack unchanged with an empty remapping manifest.','good')}
  catch(e){setStatus('Could not generate the remapped Java pack: '+e.message,'error')}
 });
+document.getElementById('download-model-report').addEventListener('click',()=>{
+ if(!sourceFile||!modelAnalysis.length){setStatus('Load a pack containing Java model JSON files first.','error');return}
+ const blob=new Blob([JSON.stringify(modelReportPayload(),null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+ a.href=url;a.download=(sourceFile.name.replace(/\\.[^.]+$/,'')||'Resource-Pack')+'-Model-Compatibility.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);setStatus('Exported the model compatibility report.','good');
+});
 document.getElementById('download-chat-codes').addEventListener('click',()=>{
  if(!sourceFile){setStatus('Load a resource pack first.','error');return}
  const blob=new Blob([iconChatCodesText()],{type:'text/plain;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=(sourceFile.name.replace(/\.[^.]+$/,'')||'Resource-Pack')+'-Icon-Chat-Codes.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);setStatus('Exported the icon chat-code text file.','good');
@@ -363,6 +455,6 @@ document.getElementById('download-map').addEventListener('click',()=>{
  const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
  a.href=url;a.download='glyph-remapping-plan.json';a.click();URL.revokeObjectURL(url);
 });
-document.getElementById('reset').addEventListener('click',()=>{sourcePack=null;sourceFile=null;glyphs=[];mapping=[];textureProviders=[];textureAnalysis=[];fileInput.value='';results.hidden=true;document.getElementById('texture-output').hidden=true;setStatus('No resource pack loaded.')});
+document.getElementById('reset').addEventListener('click',()=>{sourcePack=null;sourceFile=null;glyphs=[];mapping=[];textureProviders=[];textureAnalysis=[];modelAnalysis=[];fileInput.value='';results.hidden=true;document.getElementById('texture-output').hidden=true;setStatus('No resource pack loaded.')});
 </script>
 </body></html>
