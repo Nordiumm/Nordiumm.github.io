@@ -12,7 +12,6 @@ export default function App() {
   const [mapsTallInput, setMapsTallInput] = useState("1");
   const width = mapsWide * 128;
   const height = mapsTall * 128;
-  const mapSizeInputWidth = `${Math.max(35, Math.max(mapsWideInput.length, mapsTallInput.length) * 9 + 18)}px`;
   const [mode, setMode] = useState<"monochrome" | "full-color">("monochrome");
   const [projectName, setProjectName] = useState("Carpet Map Art");
   const [busy, setBusy] = useState(false);
@@ -165,7 +164,7 @@ export default function App() {
 
           <div className="panel-heading settings-heading"><span>02</span><h2>Map size</h2></div>
           <div className="dimension-grid map-size-inputs">
-            <label><span>Wide</span><span className="number-control"><input aria-label="Maps wide" type="number" min="1" style={{ width: mapSizeInputWidth }} value={mapsWideInput} onChange={e => setMapsWideInput(e.target.value)} onKeyDown={e => applyMapSizeOnEnter(e, "wide")} /><span className="number-arrows"><button type="button" aria-label="Increase map width" onClick={() => stepMapSize("wide", 1)}><span className="arrow-shape arrow-up" /></button><button type="button" aria-label="Decrease map width" onClick={() => stepMapSize("wide", -1)}><span className="arrow-shape arrow-down" /></button></span></span></label>
+            <label><span>Wide</span><span className="number-control"><input aria-label="Maps wide" type="number" min="1"  value={mapsWideInput} onChange={e => setMapsWideInput(e.target.value)} onKeyDown={e => applyMapSizeOnEnter(e, "wide")} /><span className="number-arrows"><button type="button" aria-label="Increase map width" onClick={() => stepMapSize("wide", 1)}><span className="arrow-shape arrow-up" /></button><button type="button" aria-label="Decrease map width" onClick={() => stepMapSize("wide", -1)}><span className="arrow-shape arrow-down" /></button></span></span></label>
             <label><span>Tall</span><span className="number-control"><input aria-label="Maps tall" type="number" min="1" style={{ width: mapSizeInputWidth }} value={mapsTallInput} onChange={e => setMapsTallInput(e.target.value)} onKeyDown={e => applyMapSizeOnEnter(e, "tall")} /><span className="number-arrows"><button type="button" aria-label="Increase map height" onClick={() => stepMapSize("tall", 1)}><span className="arrow-shape arrow-up" /></button><button type="button" aria-label="Decrease map height" onClick={() => stepMapSize("tall", -1)}><span className="arrow-shape arrow-down" /></button></span></span></label>
           </div>
           <p className="hint">{totalMaps} {totalMaps === 1 ? "map" : "maps"} total · {width} × {height} carpet blocks. Each map covers 128 × 128 blocks.</p>
