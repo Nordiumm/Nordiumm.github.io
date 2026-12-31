@@ -196,15 +196,15 @@ document.getElementById('download-bedrock').addEventListener('click',async()=>{
   const out=new JSZip();
   const uuid=()=>{const bytes=crypto.getRandomValues(new Uint8Array(16));bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;const h=[...bytes].map(v=>v.toString(16).padStart(2,'0')).join('');return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20)};
   const headerUuid=uuid(),moduleUuid=uuid();
-  const packName=sourceFile.name.replace(/\\.zip$/i,'')+' Bedrock Textures';
+  const packName=sourceFile.name.replace(/\.zip$/i,'')+' Bedrock Textures';
   const textureData={},report=[];
   for(let i=0;i<readable.length;i++){
-   const item=readable[i],match=item.zipPath.match(/^assets\\/([^/]+)\\/textures\\/(.+)\\.png$/i);
+   const item=readable[i],match=item.zipPath.match(/^assets\/([^/]+)\/textures\/(.+)\.png$/i);
    if(!match)continue;
    const namespace=match[1],relative=match[2];
    const destination='textures/converted/'+namespace+'/'+relative+'.png';
    const atlasKey=('converted_'+namespace+'_'+relative).toLowerCase().replace(/[^a-z0-9_]/g,'_')+'_'+i;
-   const bedrockTexture=destination.replace(/\\.png$/i,'');
+   const bedrockTexture=destination.replace(/\.png$/i,'');
    const entry=sourcePack.file(item.zipPath);
    if(!entry)continue;
    out.file(destination,await entry.async('uint8array'));
@@ -229,9 +229,9 @@ document.getElementById('download-bedrock').addEventListener('click',async()=>{
    '- Java server/plugin text references and custom glyph IDs are not changed by this Bedrock export.',
    '',
    'See conversion-report.json for the source-to-Bedrock texture path list.'
-  ].join('\\n'));
+  ].join('\n'));
   const blob=await out.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}});
-  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=sourceFile.name.replace(/\\.zip$/i,'')+'-bedrock-textures.mcpack';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=sourceFile.name.replace(/\.zip$/i,'')+'-bedrock-textures.mcpack';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   setStatus('Generated Bedrock .mcpack with '+report.length+' readable textures, a manifest and item texture atlas. Java models, fonts and Geyser item mappings still need conversion.','good');
  }catch(e){setStatus('Could not generate the Bedrock pack: '+e.message,'error')}
 });
