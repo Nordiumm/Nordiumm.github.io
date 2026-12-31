@@ -444,7 +444,7 @@ async function extractAnimatedItemFrames(item,namespace,relative,atlasPrefix,out
    const png=await new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('Could not encode an animation frame as PNG.')),'image/png'));
    const frameKey=atlasPrefix+'_frame_'+String(i).padStart(4,'0');
    const framePath='textures/items/animated/'+namespace+'/'+relative+'/'+String(i).padStart(4,'0')+'.png';
-   const bedrockTexture=framePath.replace(/\\.png$/i,'');
+   const bedrockTexture=framePath.replace(/\.png$/i,'');
    out.file(framePath,await png.arrayBuffer());
    itemTextureData[frameKey]={textures:[bedrockTexture]};
    frames.push({order:i,source_frame:frame.index,duration_ticks:frame.time,atlas_key:frameKey,texture:bedrockTexture,path:framePath});
