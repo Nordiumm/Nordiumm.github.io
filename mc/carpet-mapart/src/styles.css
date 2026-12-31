@@ -240,7 +240,7 @@ h1 {
 .copy-materials:hover { border-color: #8299ab; background: #20272d; }
 .material-summary {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   margin-bottom: 10px;
 }
@@ -256,7 +256,6 @@ h1 {
 }
 .material-summary span { color: var(--muted); font-size: 9px; }
 .material-summary strong { color: #edf0f2; font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; }
-.material-note { margin: 0 0 13px; color: var(--muted); font-size: 9px; line-height: 1.5; }
 .material-list { display: flex; flex-direction: column; }
 .material-row {
   min-height: 44px;
