@@ -711,7 +711,7 @@ async function createJavaPackBlob(){
    zip.file(path,JSON.stringify(json,null,2));
   }
  }
- zip.file('glyph-remapping-plan.json',JSON.stringify({format:'nordiumm-java-glyph-remap-v1',sourcePack:sourceFile.name,status:mapping.length?'remapped':'no-eligible-private-use-glyphs',scope:document.getElementById('scope').value,mappings:mapping.map(({font,codepoint,newCodepoint,cell,provider})=>({font,source:'U+'+hex(codepoint),target:'U+'+hex(newCodepoint),cell,texture:provider}))},null,2));
+ zip.file('glyph-remapping-plan.json',JSON.stringify({format:'nordiumm-java-glyph-remap-v1',sourcePack:sourceFile.name,status:mapping.length?'remapped':'no-eligible-private-use-glyphs',mappings:mapping.map(({font,codepoint,newCodepoint,cell,provider})=>({font,source:'U+'+hex(codepoint),target:'U+'+hex(newCodepoint),cell,texture:provider}))},null,2));
  return zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}});
 }
 document.getElementById('download-all').addEventListener('click',async()=>{
