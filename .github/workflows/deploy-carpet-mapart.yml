@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - "mc/carpet-mapart/**"
+      - "static/**"
       - ".github/workflows/deploy-carpet-mapart.yml"
   workflow_dispatch:
 
@@ -36,6 +37,8 @@ jobs:
         working-directory: mc/carpet-mapart
         run: npm run build
       # Give each attempt a unique artifact name so stale artifacts from retries cannot conflict.
+      - name: Copy tool directories
+        run: cp -R static/. dist/
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
