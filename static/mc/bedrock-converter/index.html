@@ -597,10 +597,10 @@ async function createBedrockFontSheets(out){
    const drawWidth=item.cellWidth*scale,drawHeight=item.cellHeight*scale;
    const dx=x+(cellSize-drawWidth)/2,dy=y+(cellSize-drawHeight)/2;
    context.drawImage(item.bitmap,item.sx,item.sy,item.cellWidth,item.cellHeight,dx,dy,drawWidth,drawHeight);
-   mappings.push({character:item.glyph.character,source_codepoint:'U+'+hex(item.glyph.codepoint),bedrock_codepoint:'U+'+hex(item.codepoint),texture:item.glyph.provider,source_cell:item.glyph.cell,sheet:'font/glyph_'+hex(page).slice(0,2)+'.png',sheet_cell:(cell%16)+','+Math.floor(cell/16),source_size:item.cellWidth+'x'+item.cellHeight,cell_size:cellSize+'x'+cellSize,scale:Number(scale.toFixed(3))});
+   mappings.push({character:item.glyph.character,source_codepoint:'U+'+hex(item.glyph.codepoint),bedrock_codepoint:'U+'+hex(item.codepoint),texture:item.glyph.provider,source_cell:item.glyph.cell,sheet:'font/glyph_'+page.toString(16).toUpperCase().padStart(2,'0')+'.png',sheet_cell:(cell%16)+','+Math.floor(cell/16),source_size:item.cellWidth+'x'+item.cellHeight,cell_size:cellSize+'x'+cellSize,scale:Number(scale.toFixed(3))});
   }
   const blob=await new Promise((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(new Error('Could not encode glyph sheet PNG.')),'image/png'));
-  const sheetName='font/glyph_'+hex(page).slice(0,2)+'.png';
+  const sheetName='font/glyph_'+page.toString(16).toUpperCase().padStart(2,'0')+'.png';
   out.file(sheetName,await blob.arrayBuffer());
   sheets.push({path:sheetName,page:'U+'+hex(page<<8),width:sheetSize,height:sheetSize,cell_size:cellSize,columns:16,rows:16,glyphs:entries.length});
  }
