@@ -3,7 +3,7 @@ import { CARPET_PALETTE, convertPixels } from "./engine/palette";
 import { exportLitematic } from "./engine/litematic";
 import { createZip } from "./engine/zip";
 
-type Project = { pixels: Uint8Array; sourceImageData: ImageData; width: number; height: number; sourceName: string };
+type Project = { pixels: Uint8Array; sourceImageData: ImageData; originalImageData: ImageData; width: number; height: number; sourceName: string };
 
 export default function App() {
   const [project, setProject] = useState<Project | null>(null);
@@ -18,6 +18,9 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [materialsCopied, setMaterialsCopied] = useState(false);
+  const [cropZoom, setCropZoom] = useState(1);
+  const [cropX, setCropX] = useState(50);
+  const [cropY, setCropY] = useState(50);
   const inputRef = useRef<HTMLInputElement>(null);
 
   // Each standard Minecraft map covers 128 × 128 blocks.
@@ -60,27 +63,25 @@ export default function App() {
       const image = new Image();
       image.src = url;
       await image.decode();
-      const canvas = document.createElement("canvas");
-      canvas.width = width;
-      canvas.height = height;
-      const context = canvas.getContext("2d", { willReadFrequently: true });
-      if (!context) throw new Error("Could not create image canvas.");
-      context.fillStyle = "#ffffff";
-      context.fillRect(0, 0, width, height);
-      context.imageSmoothingEnabled = true;
-      context.imageSmoothingQuality = "high";
-      const scale = Math.min(width / image.naturalWidth, height / image.naturalHeight);
-      const fittedWidth = image.naturalWidth * scale;
-      const fittedHeight = image.naturalHeight * scale;
-      context.drawImage(
-        image,
-        (width - fittedWidth) / 2,
-        (height - fittedHeight) / 2,
-        fittedWidth,
-        fittedHeight
-      );
-      const imageData = context.getImageData(0, 0, width, height);
-      setProject({ pixels: convertPixels(imageData, width, height, mode), sourceImageData: imageData, width, height, sourceName: file.name });
+      const originalCanvas = document.createElement("canvas");
+      originalCanvas.width = image.naturalWidth;
+      originalCanvas.height = image.naturalHeight;
+      const originalContext = originalCanvas.getContext("2d", { willReadFrequently: true });
+      if (!originalContext) throw new Error("Could not read the image.");
+      originalContext.drawImage(image, 0, 0);
+      const originalImageData = originalContext.getImageData(0, 0, image.naturalWidth, image.naturalHeight);
+      setCropZoom(1);
+      setCropX(50);
+      setCropY(50);
+      const imageData = createCrop(originalImageData, width, height, 1, 50, 50);
+      setProject({
+        pixels: convertPixels(imageData, width, height, mode),
+        sourceImageData: imageData,
+        originalImageData,
+        width,
+        height,
+        sourceName: file.name
+      });
       URL.revokeObjectURL(url);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not read that image.");
@@ -88,43 +89,52 @@ export default function App() {
     event.target.value = "";
   }
 
-  function resizeProject(nextWidth: number, nextHeight: number) {
-    if (!project) return;
-
+  function createCrop(sourceImageData: ImageData, targetWidth: number, targetHeight: number, zoom: number, centerX: number, centerY: number) {
     const source = document.createElement("canvas");
-    source.width = project.width;
-    source.height = project.height;
+    source.width = sourceImageData.width;
+    source.height = sourceImageData.height;
     const sourceContext = source.getContext("2d");
-    if (!sourceContext) return;
-    sourceContext.putImageData(project.sourceImageData, 0, 0);
+    if (!sourceContext) throw new Error("Could not prepare the source image.");
+    sourceContext.putImageData(sourceImageData, 0, 0);
 
     const target = document.createElement("canvas");
-    target.width = nextWidth;
-    target.height = nextHeight;
+    target.width = targetWidth;
+    target.height = targetHeight;
     const context = target.getContext("2d", { willReadFrequently: true });
-    if (!context) return;
-    context.fillStyle = "#ffffff";
-    context.fillRect(0, 0, nextWidth, nextHeight);
+    if (!context) throw new Error("Could not create the crop.");
+    const scale = Math.max(targetWidth / source.width, targetHeight / source.height) * zoom;
+    const scaledWidth = source.width * scale;
+    const scaledHeight = source.height * scale;
+    const offsetX = (targetWidth - scaledWidth) * (centerX / 100);
+    const offsetY = (targetHeight - scaledHeight) * (centerY / 100);
     context.imageSmoothingEnabled = true;
     context.imageSmoothingQuality = "high";
-    const scale = Math.min(nextWidth / project.width, nextHeight / project.height);
-    const fittedWidth = project.width * scale;
-    const fittedHeight = project.height * scale;
-    context.drawImage(
-      source,
-      (nextWidth - fittedWidth) / 2,
-      (nextHeight - fittedHeight) / 2,
-      fittedWidth,
-      fittedHeight
-    );
+    context.drawImage(source, offsetX, offsetY, scaledWidth, scaledHeight);
+    return context.getImageData(0, 0, targetWidth, targetHeight);
+  }
 
-    const sourceImageData = context.getImageData(0, 0, nextWidth, nextHeight);
+  function updateCrop(nextZoom: number, nextX: number, nextY: number) {
+    setCropZoom(nextZoom);
+    setCropX(nextX);
+    setCropY(nextY);
+    if (!project) return;
+    const sourceImageData = createCrop(project.originalImageData, project.width, project.height, nextZoom, nextX, nextY);
     setProject({
+      ...project,
+      pixels: convertPixels(sourceImageData, project.width, project.height, mode),
+      sourceImageData
+    });
+  }
+
+  function resizeProject(nextWidth: number, nextHeight: number) {
+    if (!project) return;
+    const sourceImageData = createCrop(project.originalImageData, nextWidth, nextHeight, cropZoom, cropX, cropY);
+    setProject({
+      ...project,
       pixels: convertPixels(sourceImageData, nextWidth, nextHeight, mode),
       sourceImageData,
       width: nextWidth,
-      height: nextHeight,
-      sourceName: project.sourceName
+      height: nextHeight
     });
   }
 
@@ -248,6 +258,22 @@ export default function App() {
             <label><span>Tall</span><span className="number-control"><input aria-label="Maps tall" type="number" min="1" max="9999" value={mapsTallInput} onChange={e => { const value = e.target.value; if (/^\d{0,4}$/.test(value)) setMapsTallInput(value); }} onKeyDown={e => applyMapSizeOnEnter(e, "tall")} /><span className="number-arrows"><button type="button" aria-label="Increase map height" onClick={() => stepMapSize("tall", 1)}><span className="arrow-shape arrow-up" /></button><button type="button" aria-label="Decrease map height" onClick={() => stepMapSize("tall", -1)}><span className="arrow-shape arrow-down" /></button></span></span></label>
           </div>
           <p className="hint">{totalMaps} {totalMaps === 1 ? "map" : "maps"} total · {width} × {height} carpet blocks. Each map covers 128 × 128 blocks.</p>
+
+          {project && (
+            <>
+              <div className="panel-heading settings-heading"><h2>Crop</h2></div>
+              <label className="crop-field">Zoom <strong>{Math.round(cropZoom * 100)}%</strong>
+                <input type="range" min="100" max="300" step="1" value={Math.round(cropZoom * 100)} onChange={e => updateCrop(Number(e.target.value) / 100, cropX, cropY)} />
+              </label>
+              <label className="crop-field">Horizontal position <strong>{cropX}%</strong>
+                <input type="range" min="0" max="100" step="1" value={cropX} onChange={e => updateCrop(cropZoom, Number(e.target.value), cropY)} />
+              </label>
+              <label className="crop-field">Vertical position <strong>{cropY}%</strong>
+                <input type="range" min="0" max="100" step="1" value={cropY} onChange={e => updateCrop(cropZoom, cropX, Number(e.target.value))} />
+              </label>
+              <button className="crop-reset" type="button" onClick={() => updateCrop(1, 50, 50)}>Reset crop</button>
+            </>
+          )}
 
           <div className="panel-heading settings-heading"><h2>Color mode</h2></div>
           <label className="field-label">Conversion
