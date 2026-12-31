@@ -69,7 +69,7 @@ function parseGlyphs(path,data){
  }
  return found;
 }
-async function loadPack(file){async function loadPack(file){
+async function loadPack(file){
  if(!file)return;
  if(!window.JSZip){setStatus('ZIP reader failed to load. Check your connection and try again.','error');return}
  if(!file.name.toLowerCase().endsWith('.zip')){setStatus('Please choose a Java resource pack ZIP file.','error');return}
@@ -142,7 +142,7 @@ document.getElementById('download-java').addEventListener('click',async()=>{
   setStatus('Remapped Java pack exported. Update server/plugin text references using glyph-remapping-plan.json.','good');
  }catch(e){setStatus('Could not generate the remapped Java pack: '+e.message,'error')}
 });
-document.getElementById('download-map').addEventListener('click',()=>{document.getElementById('download-map').addEventListener('click',()=>{
+document.getElementById('download-map').addEventListener('click',()=>{
  const payload={format:'nordiumm-glyph-remapping-v1',note:'Planning manifest only; not a Geyser custom-mappings file or a Bedrock font.',mappings:mapping.map(({font,codepoint,newCodepoint,cell,provider})=>({font,source:'U+'+hex(codepoint),target:'U+'+hex(newCodepoint),cell,texture:provider}))};
  const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
  a.href=url;a.download='glyph-remapping-plan.json';a.click();URL.revokeObjectURL(url);
