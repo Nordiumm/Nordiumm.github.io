@@ -48,7 +48,16 @@ export default function App() {
       context.fillRect(0, 0, width, height);
       context.imageSmoothingEnabled = true;
       context.imageSmoothingQuality = "high";
-      context.drawImage(image, 0, 0, width, height);
+      const scale = Math.min(width / image.naturalWidth, height / image.naturalHeight);
+      const fittedWidth = image.naturalWidth * scale;
+      const fittedHeight = image.naturalHeight * scale;
+      context.drawImage(
+        image,
+        (width - fittedWidth) / 2,
+        (height - fittedHeight) / 2,
+        fittedWidth,
+        fittedHeight
+      );
       const imageData = context.getImageData(0, 0, width, height);
       setProject({ pixels: convertPixels(imageData, width, height, mode), sourceImageData: imageData, width, height, sourceName: file.name });
       URL.revokeObjectURL(url);
@@ -73,9 +82,20 @@ export default function App() {
     target.height = nextHeight;
     const context = target.getContext("2d", { willReadFrequently: true });
     if (!context) return;
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, nextWidth, nextHeight);
     context.imageSmoothingEnabled = true;
     context.imageSmoothingQuality = "high";
-    context.drawImage(source, 0, 0, nextWidth, nextHeight);
+    const scale = Math.min(nextWidth / project.width, nextHeight / project.height);
+    const fittedWidth = project.width * scale;
+    const fittedHeight = project.height * scale;
+    context.drawImage(
+      source,
+      (nextWidth - fittedWidth) / 2,
+      (nextHeight - fittedHeight) / 2,
+      fittedWidth,
+      fittedHeight
+    );
 
     const sourceImageData = context.getImageData(0, 0, nextWidth, nextHeight);
     setProject({
