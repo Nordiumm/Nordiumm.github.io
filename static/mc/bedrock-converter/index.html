@@ -298,17 +298,20 @@ document.getElementById('download-all').addEventListener('click',async()=>{
    catch(e){if(e.name==='AbortError'){setStatus('Folder save cancelled.','');return}throw e}
   }
   setStatus(canSaveFolder?'Building your converted folder…':'Building export ZIP (folder saving is not supported in this browser)…');
+  const packBaseName=sourceFile.name.replace(/\.[^.]+$/,'')||'Resource-Pack';
+  const bedrockFileName=packBaseName+'-Bedrock.mcpack';
+  const javaFileName=packBaseName+(mapping.length?'-Remapped-Java':'-Java')+'.zip';
   const bundle=new JSZip();
   const bedrock=await createBedrockPackBlob();
-  bundle.file('Converted-Bedrock-Pack.mcpack',await bedrock.blob.arrayBuffer());
+  bundle.file(bedrockFileName,await bedrock.blob.arrayBuffer());
   const javaBlob=await createJavaPackBlob();
-  bundle.file(mapping.length?'Remapped-Java-Pack.zip':'Original-Java-Pack.zip',await javaBlob.arrayBuffer());
+  bundle.file(javaFileName,await javaBlob.arrayBuffer());
   const glyphManifest={format:'nordiumm-glyph-remapping-v1',status:mapping.length?'remapped':'not-generated',note:mapping.length?'Use these mappings to update server/plugin text references.':'No remapping plan was built; the Java pack is included unchanged.',mappings:mapping.map(({font,codepoint,newCodepoint,cell,provider})=>({font,source:'U+'+hex(codepoint),target:'U+'+hex(newCodepoint),cell,texture:provider}))};
   bundle.file('Glyph-Mappings.json',JSON.stringify(glyphManifest,null,2));
   bundle.file('Geyser-Mappings-Template.json',JSON.stringify({format_version:2,items:{},note:'Template only. Add valid Geyser custom item mappings for your server; this file is not ready-to-use mapping.'},null,2));
   bundle.file('Texture-Analysis.json',JSON.stringify({source_pack:sourceFile.name,textures:textureAnalysis.map(item=>({resource:item.resource,path:item.zipPath,found:item.exists,readable:item.readable,width:item.width,height:item.height,grid_divisible:item.divisible,referenced_by:item.sources}))},null,2));
-  bundle.file('Conversion-Report.json',JSON.stringify({format:'nordiumm-conversion-bundle-v1',source_pack:sourceFile.name,bedrock_pack:'Converted-Bedrock-Pack.mcpack',java_pack:mapping.length?'Remapped-Java-Pack.zip':'Original-Java-Pack.zip',exported_bedrock_textures:bedrock.count,glyph_mappings:mapping.length,limitations:['The Bedrock pack currently packages readable PNG textures only.','Java item model geometry, item definitions and font rendering are not converted.','The Geyser mappings file is a template and requires server-specific configuration.','Server/plugin text references must be updated using Glyph-Mappings.json when glyphs are remapped.']},null,2));
-  bundle.file('README.txt',['Resource pack conversion bundle','','Converted-Bedrock-Pack.mcpack — import this pack into Minecraft Bedrock.','Remapped-Java-Pack.zip — Java resource pack with bitmap-font codepoints rewritten when a remapping plan was built. Otherwise Original-Java-Pack.zip is included unchanged.','Geyser-Mappings-Template.json — starting template only; it is not ready-to-use server configuration.','Glyph-Mappings.json — mapping plan for updating Java server/plugin text references.','Texture-Analysis.json and Conversion-Report.json — exported asset details and known limitations.','','This is a texture-focused conversion. Java models, geometry, item definitions and bitmap font rendering are not converted yet.'].join('\n'));
+  bundle.file('Conversion-Report.json',JSON.stringify({format:'nordiumm-conversion-bundle-v1',source_pack:sourceFile.name,bedrock_pack:bedrockFileName,java_pack:javaFileName,exported_bedrock_textures:bedrock.count,glyph_mappings:mapping.length,limitations:['The Bedrock pack currently packages readable PNG textures only.','Java item model geometry, item definitions and font rendering are not converted.','The Geyser mappings file is a template and requires server-specific configuration.','Server/plugin text references must be updated using Glyph-Mappings.json when glyphs are remapped.']},null,2));
+  bundle.file('README.txt',['Resource pack conversion bundle','',bedrockFileName+' — import this pack into Minecraft Bedrock.',javaFileName+' — Java resource pack. Bitmap-font codepoints are rewritten when a remapping plan was built.','Geyser-Mappings-Template.json — starting template only; it is not ready-to-use server configuration.','Glyph-Mappings.json — mapping plan for updating Java server/plugin text references.','Texture-Analysis.json and Conversion-Report.json — exported asset details and known limitations.','','This is a texture-focused conversion. Java models, geometry, item definitions and bitmap font rendering are not converted yet.'].join('\n'));
   if(parentHandle){
    const folderName=sourceFile.name.replace(/\.[^.]+$/,'')||'Converted-Resource-Pack';
    const folder=await parentHandle.getDirectoryHandle(folderName,{create:true});
