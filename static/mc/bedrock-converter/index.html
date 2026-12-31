@@ -20,7 +20,7 @@
 </label>
 <div id="status" class="status">No resource pack loaded.</div>
 <div id="results" hidden>
-<div class="actions" style="margin:12px 0"><button class="button" id="download-all"><span aria-hidden="true">↓ </span>Download everything (.zip)</button></div>
+<div class="actions" style="margin:12px 0"><button class="button" id="download-all"><span aria-hidden="true">↓ </span>Save converted folder</button></div>
 <div class="analysis-layout">
 <div class="main-analysis">
 <div class="stat-grid">
@@ -289,9 +289,15 @@ async function createJavaPackBlob(){
 }
 document.getElementById('download-all').addEventListener('click',async()=>{
  if(!sourcePack||!sourceFile){setStatus('Load a Java resource pack first.','error');return}
- if(!textureAnalysis.some(item=>item.readable)){setStatus('No readable referenced textures were found. The combined export needs at least one texture for its Bedrock pack.','error');return}
+ if(!textureAnalysis.some(item=>item.readable)){setStatus('No readable referenced textures were found. The export needs at least one readable texture for its Bedrock pack.','error');return}
+ let parentHandle=null;
+ const canSaveFolder=typeof window.showDirectoryPicker==='function';
  try{
-  setStatus('Building the complete export ZIP…');
+  if(canSaveFolder){
+   try{parentHandle=await window.showDirectoryPicker({id:'resource-pack-export',mode:'readwrite'});}
+   catch(e){if(e.name==='AbortError'){setStatus('Folder save cancelled.','');return}throw e}
+  }
+  setStatus(canSaveFolder?'Building your converted folder…':'Building export ZIP (folder saving is not supported in this browser)…');
   const bundle=new JSZip();
   const bedrock=await createBedrockPackBlob();
   bundle.file('Converted-Bedrock-Pack.mcpack',await bedrock.blob.arrayBuffer());
@@ -299,14 +305,30 @@ document.getElementById('download-all').addEventListener('click',async()=>{
   bundle.file(mapping.length?'Remapped-Java-Pack.zip':'Original-Java-Pack.zip',await javaBlob.arrayBuffer());
   const glyphManifest={format:'nordiumm-glyph-remapping-v1',status:mapping.length?'remapped':'not-generated',note:mapping.length?'Use these mappings to update server/plugin text references.':'No remapping plan was built; the Java pack is included unchanged.',mappings:mapping.map(({font,codepoint,newCodepoint,cell,provider})=>({font,source:'U+'+hex(codepoint),target:'U+'+hex(newCodepoint),cell,texture:provider}))};
   bundle.file('Glyph-Mappings.json',JSON.stringify(glyphManifest,null,2));
-  bundle.file('Geyser-Mappings-Template.json',JSON.stringify({format_version:2,items:{},note:'Template only. Add valid Geyser custom item mappings for your server; this file is not a ready-to-use mapping.'},null,2));
+  bundle.file('Geyser-Mappings-Template.json',JSON.stringify({format_version:2,items:{},note:'Template only. Add valid Geyser custom item mappings for your server; this file is not ready-to-use mapping.'},null,2));
   bundle.file('Texture-Analysis.json',JSON.stringify({source_pack:sourceFile.name,textures:textureAnalysis.map(item=>({resource:item.resource,path:item.zipPath,found:item.exists,readable:item.readable,width:item.width,height:item.height,grid_divisible:item.divisible,referenced_by:item.sources}))},null,2));
   bundle.file('Conversion-Report.json',JSON.stringify({format:'nordiumm-conversion-bundle-v1',source_pack:sourceFile.name,bedrock_pack:'Converted-Bedrock-Pack.mcpack',java_pack:mapping.length?'Remapped-Java-Pack.zip':'Original-Java-Pack.zip',exported_bedrock_textures:bedrock.count,glyph_mappings:mapping.length,limitations:['The Bedrock pack currently packages readable PNG textures only.','Java item model geometry, item definitions and font rendering are not converted.','The Geyser mappings file is a template and requires server-specific configuration.','Server/plugin text references must be updated using Glyph-Mappings.json when glyphs are remapped.']},null,2));
   bundle.file('README.txt',['Resource pack conversion bundle','','Converted-Bedrock-Pack.mcpack — import this pack into Minecraft Bedrock.','Remapped-Java-Pack.zip — Java resource pack with bitmap-font codepoints rewritten when a remapping plan was built. Otherwise Original-Java-Pack.zip is included unchanged.','Geyser-Mappings-Template.json — starting template only; it is not ready-to-use server configuration.','Glyph-Mappings.json — mapping plan for updating Java server/plugin text references.','Texture-Analysis.json and Conversion-Report.json — exported asset details and known limitations.','','This is a texture-focused conversion. Java models, geometry, item definitions and bitmap font rendering are not converted yet.'].join('\n'));
-  const blob=await bundle.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}});
-  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=sourceFile.name.replace(/\.zip$/i,'')+'-conversion-bundle.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-  setStatus('Created one ZIP containing the Bedrock .mcpack, Java pack, glyph mapping plan, Geyser template and conversion reports. '+bedrock.count+' readable textures were included.','good');
- }catch(e){setStatus('Could not create the combined ZIP: '+e.message,'error')}
+  if(parentHandle){
+   const folderName=sourceFile.name.replace(/\.[^.]+$/,'')||'Converted-Resource-Pack';
+   const folder=await parentHandle.getDirectoryHandle(folderName,{create:true});
+   const archive=await bundle.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}});
+   const contents=await JSZip.loadAsync(archive);
+   const names=Object.keys(contents.files).filter(name=>!contents.files[name].dir);
+   for(const name of names){
+    const file=contents.file(name);if(!file)continue;
+    const bytes=await file.async('uint8array');
+    const handle=await folder.getFileHandle(name,{create:true});
+    const writable=await handle.createWritable();
+    await writable.write(bytes);await writable.close();
+   }
+   setStatus('Saved folder “'+folderName+'” with '+names.length+' files, including the Bedrock .mcpack and Java pack.','good');
+  }else{
+   const blob=await bundle.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}});
+   const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=sourceFile.name.replace(/\.[^.]+$/,'')+'-conversion-bundle.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+   setStatus('This browser cannot save folders directly, so a ZIP with all '+Object.keys(bundle.files).length+' files was downloaded instead.','good');
+  }
+ }catch(e){setStatus('Could not save the converted files: '+e.message,'error')}
 });
 
 document.getElementById('remap').addEventListener('click',()=>{
