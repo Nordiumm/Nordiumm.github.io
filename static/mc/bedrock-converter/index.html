@@ -100,7 +100,9 @@ document.getElementById('remap').addEventListener('click',()=>{
  const raw=document.getElementById('start-codepoint').value.trim().replace(/^U\+/i,'');
  if(!/^[0-9a-f]{4,6}$/i.test(raw)){setStatus('Enter a valid hexadecimal codepoint, such as F0000.','error');return}
  const start=parseInt(raw,16),scope=document.getElementById('scope').value;
- const ordered=glyphs.filter(g=>scope==='all'||isPrivateUse(g.codepoint));
+ const candidates=glyphs.filter(g=>scope==='all'||isPrivateUse(g.codepoint));
+ const unique=new Map();for(const g of candidates){const key=g.font+'|'+g.codepoint;if(!unique.has(key))unique.set(key,g)}
+ const ordered=[...unique.values()];
  if(!ordered.length){setStatus('No glyphs matched the selected remapping scope.','error');return}
  const end=start+ordered.length-1,ranges=[[0xE000,0xF8FF],[0xF0000,0xFFFFD],[0x100000,0x10FFFD]];
  if(!ranges.some(([a,b])=>start>=a&&end<=b)){setStatus('Choose a destination range fully inside one Unicode Private Use Area block, with enough room for every selected glyph.','error');return}
