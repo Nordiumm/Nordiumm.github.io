@@ -752,7 +752,7 @@ function buildRemappingPlan(silent=false){
  const raw=document.getElementById('start-codepoint').value.trim().replace(/^U\+/i,'');
  if(!/^[0-9a-f]{4,6}$/i.test(raw)){if(!silent)setStatus('Enter a valid hexadecimal codepoint, such as F0000.','error');return}
  const start=parseInt(raw,16),scope=document.getElementById('scope').value;
- const candidates=glyphs.filter(g=>scope==='all'||isPrivateUse(g.codepoint));
+ const candidates=glyphs.filter(g=>g.font==='assets/minecraft/font/default.json'&&(scope==='all'||isPrivateUse(g.codepoint)));
  const unique=new Map();for(const g of candidates){const key=g.font+'|'+g.codepoint;if(!unique.has(key))unique.set(key,g)}
  const ordered=[...unique.values()];
  if(!ordered.length){mapping=[];document.getElementById('mapping-output').hidden=true;if(!silent)setStatus('No glyphs matched the selected remapping scope. The Java export will be included unchanged.','');return}
@@ -763,7 +763,7 @@ function buildRemappingPlan(silent=false){
  const body=document.getElementById('mapping-rows');body.replaceChildren();
  for(const item of mapping.slice(0,250)){const tr=document.createElement('tr');for(const value of [item.font,'U+'+hex(item.codepoint),'U+'+hex(item.newCodepoint),item.cell]){const td=document.createElement('td');td.textContent=value;tr.appendChild(td)}body.appendChild(tr)}
  document.getElementById('mapping-output').hidden=false;
- document.getElementById('mapping-note').textContent='Showing '+Math.min(mapping.length,250)+' of '+mapping.length+' mappings. The remapped Java ZIP rewrites matching bitmap-font character entries. Icon-Chat-Codes.txt lists each remapped ID and its pasteable character. Server-side text/config references must also be updated.';
+ document.getElementById('mapping-note').textContent='Showing '+Math.min(mapping.length,250)+' of '+mapping.length+' mappings. The remapped Java ZIP rewrites matching characters in assets/minecraft/font/default.json. Icon-Chat-Codes.txt lists each remapped ID and its pasteable character. Server-side text/config references must also be updated.';
  if(!silent)setStatus('Built '+mapping.length+' glyph mapping(s).','good');
 }
 document.getElementById('remap').addEventListener('click',()=>buildRemappingPlan(false));
