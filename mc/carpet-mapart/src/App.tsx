@@ -17,6 +17,7 @@ export default function App() {
   const [projectName, setProjectName] = useState("Carpet Map Art");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [materialsCopied, setMaterialsCopied] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   // Each standard Minecraft map covers 128 × 128 blocks.
@@ -29,6 +30,40 @@ export default function App() {
       count: project.pixels.filter(pixel => pixel === index).length
     })).filter(color => color.count > 0);
   }, [project]);
+
+  const materialTotals = useMemo(() => {
+    const totalCarpets = counts.reduce((total, color) => total + color.count, 0);
+    // Each colour is a separate item, so partial stacks of different colours cannot combine.
+    const inventoryStacks = counts.reduce((total, color) => total + Math.ceil(color.count / 64), 0);
+    return {
+      totalCarpets,
+      inventoryStacks,
+      shulkerBoxes: Math.ceil(inventoryStacks / 27)
+    };
+  }, [counts]);
+
+  async function copyMaterialList() {
+    if (!project || counts.length === 0) return;
+    const lines = [
+      "Carpet material list",
+      `Total: ${materialTotals.totalCarpets.toLocaleString("en-US")} carpets`,
+      `Inventory: ${materialTotals.inventoryStacks} stacks`,
+      `Shulker boxes: ${materialTotals.shulkerBoxes}`,
+      "",
+      ...counts.map(color => {
+        const stacks = Math.floor(color.count / 64);
+        const remainder = color.count % 64;
+        return `${color.name} carpet: ${color.count.toLocaleString("en-US")} (${stacks} stacks + ${remainder})`;
+      })
+    ];
+    try {
+      await navigator.clipboard.writeText(lines.join("\\n"));
+      setMaterialsCopied(true);
+      window.setTimeout(() => setMaterialsCopied(false), 1800);
+    } catch {
+      setError("Could not copy the material list. Check clipboard permissions.");
+    }
+  }
 
   async function loadImage(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -281,7 +316,18 @@ export default function App() {
           </div>
           {project && (
             <div className="materials-section">
-              <div className="palette-title"><h3>Material calculator</h3><span>CARPETS NEEDED</span></div>
+              <div className="materials-heading">
+                <div className="palette-title"><h3>Material planner</h3><span>CARPETS NEEDED</span></div>
+                <button className="copy-materials" type="button" onClick={copyMaterialList}>
+                  {materialsCopied ? "Copied" : "Copy list"}
+                </button>
+              </div>
+              <div className="material-summary">
+                <div><span>Total carpets</span><strong>{materialTotals.totalCarpets.toLocaleString("en-US")}</strong></div>
+                <div><span>Inventory stacks</span><strong>{materialTotals.inventoryStacks.toLocaleString("en-US")}</strong></div>
+                <div><span>Shulker boxes</span><strong>{materialTotals.shulkerBoxes.toLocaleString("en-US")}</strong></div>
+              </div>
+              <p className="material-note">Shulker estimate assumes 27 slots per box and 64 carpets per stack. Different colours use separate slots.</p>
               <div className="material-list">
                 {counts.map(color => {
                   const stacks = Math.floor(color.count / 64);
